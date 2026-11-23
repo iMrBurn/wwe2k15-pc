@@ -1230,3 +1230,19 @@ Removed on 2026-11-15: no visible effect was ever proven (issues #19, #32, #42),
 - **30 fps mode (SetFrameRate 60 -> 30, cvar wwe2k15_30fps): NOT shippable yet.** The pacing is a clean 30.0 fps (log "SetFrameRate(60) -> 30"), but the game dies about 7 s after the title appears: "Unhandled guest access violation: read of guest 0x0" on a guest worker thread, faulting function `sub_829B15B8` (a stream/state-machine update: state 12, 5400, virtual call through `*(this+12)`, called from `sub_829A37D0`/`sub_829A0898`; it runs right after the usual failed open of `Sound\streaming_install.pck`). Same build at 60: no crash. Variants tried: skip drop/back-to-60 hooks, or keep them and re-apply 30 after "back to 60": same crash, so it is the 30 fps timing itself, not the hooks. Not explained (audio muted in the tests). Next idea if wanted: apply the 30 only once a match starts (call the game's own "drop to 30" `sub_82AB1668` at match load and skip "back to 60" until the match ends), which never exposes the title/stream code to 30. The work-in-progress patch is saved outside Git in `work/univ2k15/30fps_wip.patch`; the tree has no 30 fps code.
 - **Shader wait knob** (committed, no behaviour change): cvar `svr_shader_wait_ms` (default 2000 = as before) replaces the hard-coded 2 s a draw waits for its run-time converted shader; a small value (e.g. 50) skips the draw for the frame and retries next frame.
 - Test (empty shader cache, 1 conversion thread, Job-object CPU cap of 1 core, demo match): both settings behave the same here: 609 shaders in 16 s, 5-6 "a draw waited" lines of 5-113 ms (at 50 ms one draw "not ready, skipped"), first minute 52-60 fps with gaps of 60-260 ms, then 60 fps. The reporter's 87 s on a Ryzen 3 3250U could not be reproduced: this CPU converts a shader in ~0.026 s with the cap, the 3250U needs ~0.14 s each. So (d) is unproven; it is available as `--svr_shader_wait_ms=50` for the reporter to try, with a risk of objects missing for a moment while shaders convert.
+
+### 2026-11-23 (Rendu) #33: render-thread segment close held during helpers, not enough
+
+- `sub_82BB1608` (TU4) makes room in the ring and closes the current segment through
+  `sub_82BB1280` (segment = device+15332 .. write pointer device+48, then an INDIRECT_BUFFER packet
+  via `sub_82BB0B30` + `sub_82BB1080`). The render thread calls it from inside its ring wait
+  `sub_82BB0180`, where the handshake parks it.
+- Tried (diff `work/dev/i33f_kick_hold.diff`, not committed): when the parked render thread calls
+  `sub_82BB1608`, it leaves the park and waits for a running helper first. It acted (86 closes held,
+  0 over 100 ms) but native logo_loop3 still froze at round 1 with the same bad buffer (starts on
+  the constants `3ACCCCCD 3B360B61 ...`).
+- Note: `sub_82BA8358` itself only writes a short register packet (and may call `sub_82BB1608` and
+  `sub_82BB0180`); the 32-constant rect-list packet that gets split is not written in its own body.
+  Next: find which function writes `001F4000` + 32 constants + the rect list in that frame, on which
+  thread, and whether it reserves header and payload separately (a close between two of its own
+  reserves would split it with no other thread involved).
