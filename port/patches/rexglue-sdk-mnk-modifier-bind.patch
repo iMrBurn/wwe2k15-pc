@@ -1,0 +1,48 @@
+diff --git a/src/input/mnk/mnk_input_driver.cpp b/src/input/mnk/mnk_input_driver.cpp
+index 3f9422d..6e658e5 100644
+--- a/src/input/mnk/mnk_input_driver.cpp
++++ b/src/input/mnk/mnk_input_driver.cpp
+@@ -69,8 +69,9 @@ constexpr rex::input::DeviceId kMnkDevice = static_cast<rex::input::DeviceId>(0x
+ // carrying modifier prefixes: "Q,I" or "Shift+W". Modifier matching is exact,
+ // so "Up" stays silent while Shift is held and "Shift+Up" stays silent without
+ // it. That is what lets the D-pad share the arrow keys. A consequence is
+-// that binding a bare modifier name ("Shift") can never fire, since holding it
+-// makes the live mask non-zero while the bind wants zero.
++// that a bare modifier name ("Shift") needs its own bit left out of the live
++// mask (see TokenPressed), or holding it would make the mask non-zero while the
++// bind wants zero. "Shift+Shift" or other keys held with it still do not match.
+ constexpr uint8_t kModShift = 1u << 0;
+ constexpr uint8_t kModCtrl = 1u << 1;
+ constexpr uint8_t kModAlt = 1u << 2;
+@@ -124,13 +125,28 @@ std::string_view TrimSpaces(std::string_view s) {
+ 
+ bool TokenPressed(const bool (&key_down)[256], std::string_view token, uint8_t live_mods) {
+   uint8_t want = TakeModifiers(token);
+-  if (want != live_mods) {
+-    return false;
+-  }
+   rex::ui::VirtualKey vk = rex::ui::ParseVirtualKey(token);
+   if (vk == rex::ui::VirtualKey::kNone) {
+     return false;
+   }
++  // A bind that is a modifier key by itself ("Shift", "Control", "Alt") must fire when that key is held:
++  // the key is the trigger, so its own bit is not a modifier that has to match the bind's (empty) mask.
++  switch (vk) {
++    case rex::ui::VirtualKey::kShift:
++      live_mods &= static_cast<uint8_t>(~kModShift);
++      break;
++    case rex::ui::VirtualKey::kControl:
++      live_mods &= static_cast<uint8_t>(~kModCtrl);
++      break;
++    case rex::ui::VirtualKey::kMenu:
++      live_mods &= static_cast<uint8_t>(~kModAlt);
++      break;
++    default:
++      break;
++  }
++  if (want != live_mods) {
++    return false;
++  }
+   uint16_t idx = static_cast<uint16_t>(vk);
+   return idx < 256 && key_down[idx];
+ }

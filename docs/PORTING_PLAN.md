@@ -1246,3 +1246,14 @@ Removed on 2026-11-15: no visible effect was ever proven (issues #19, #32, #42),
   Next: find which function writes `001F4000` + 32 constants + the rect list in that frame, on which
   thread, and whether it reserves header and payload separately (a close between two of its own
   reserves would split it with no other thread involved).
+
+## 2026-11-30 (Launcher): a bare modifier key cannot be bound (issue #46)
+
+- Symptom: binding Shift or Ctrl alone to LT (or any button) never fired; the player's submissions stopped answering.
+- Cause (SDK `src/input/mnk/mnk_input_driver.cpp`, `TokenPressed`): modifier matching is exact. A bind token
+  "Shift" has no "+" so `TakeModifiers` leaves it alone and it is read as the key `kShift` with `want = 0`, but while
+  Shift is held `LiveModifiers()` is `kModShift`, so `want != live_mods` was always true.
+- Fix: parse the key first and, when it is itself `kShift` / `kControl` / `kMenu`, clear that modifier's own bit from
+  the live mask before comparing. "Shift+Up", "Up" and "Ctrl+Shift" keep their meaning. Patch:
+  `port/patches/rexglue-sdk-mnk-modifier-bind.patch` (applies on c94f5eb with the other patches).
+- Status: SDK edited, patch written and checked to apply; not yet rebuilt or tested in game (needs the PC).
