@@ -1257,3 +1257,8 @@ Removed on 2026-11-15: no visible effect was ever proven (issues #19, #32, #42),
   the live mask before comparing. "Shift+Up", "Up" and "Ctrl+Shift" keep their meaning. Patch:
   `port/patches/rexglue-sdk-mnk-modifier-bind.patch` (applies on c94f5eb with the other patches).
 - Status: SDK edited, patch written and checked to apply; not yet rebuilt or tested in game (needs the PC).
+
+## 2026-12-07 (Crash analysis): #48 CM Punk vs Triple H (Kevin Nash interference), null read 0x10
+- v0.5.0-beta native map (`C:\Dev\work_symbols\v0.5.0-beta`, no exe there: symbolised by hand with the .map file): fault `sub_82AA9A98`+0x1A, called from `sub_82AAFCE8`+0x1263 <- `sub_82AA1F10` <- `sub_82AB0500`: the same render-thread command list as #44 (see 2026-11-23). It is command type 9: `sub_82AA9A98(obj = low word of [cmd+16])`, which does `lwz [obj+16]` then `[[obj+16]+532]`. Fault 0x10 = obj NULL. Same family: a queued command whose object is gone (here probably the interference / second wrestler's object during the entrance-to-match switch).
+- Guard added in `crash_guards.cpp` (hook of `sub_82AA9A98`: NULL obj or NULL [obj+16] -> skip, logged "crash guard: sub_82AA9A98 skipped"). NOT built and NOT tested (Main asked for no build/launch without OK).
+- Triple H model glitch at match start: not analysed (needs the report's screenshot / a run); no code evidence either way.
