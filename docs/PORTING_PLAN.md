@@ -1262,3 +1262,32 @@ Removed on 2026-11-15: no visible effect was ever proven (issues #19, #32, #42),
 - v0.5.0-beta native map (`C:\Dev\work_symbols\v0.5.0-beta`, no exe there: symbolised by hand with the .map file): fault `sub_82AA9A98`+0x1A, called from `sub_82AAFCE8`+0x1263 <- `sub_82AA1F10` <- `sub_82AB0500`: the same render-thread command list as #44 (see 2026-11-23). It is command type 9: `sub_82AA9A98(obj = low word of [cmd+16])`, which does `lwz [obj+16]` then `[[obj+16]+532]`. Fault 0x10 = obj NULL. Same family: a queued command whose object is gone (here probably the interference / second wrestler's object during the entrance-to-match switch).
 - Guard added in `crash_guards.cpp` (hook of `sub_82AA9A98`: NULL obj or NULL [obj+16] -> skip, logged "crash guard: sub_82AA9A98 skipped"). NOT built and NOT tested (Main asked for no build/launch without OK).
 - Triple H model glitch at match start: not analysed (needs the report's screenshot / a run); no code evidence either way.
+
+### 2026-12-07 (Rendu) #33: who writes the 32-constant packet that gets split (offline)
+
+- The packet is written by `sub_82BB7F20` (TU4): the shader-constant flush (register base in r5:
+  0x4000 vertex/ALU, 0x4400 pixel; dirty bitmask in r4). It is called by the draw paths
+  `sub_82BB39B0`, `sub_82BB4060`, `sub_82BB4480`, by `sub_82BA8F30`, and by the rect-list draws
+  `sub_82BABC80` / `sub_82BAC140` (these also write the `C0012201` DRAW_INDX rect list).
+  `sub_82BABC80` is reached from 7 places (`sub_8277FB40`, `sub_82B15D50`, `sub_82B19858`,
+  `sub_82B199D8`, `sub_82B19B98`, `sub_82BAD3E0`, `sub_832E6C40`); `sub_82BAC140` from `sub_82AAEB00`.
+  Not from `sub_82BA8358`, which only writes a short register packet.
+- How it splits: `sub_82BB7F20` loads the shared write pointer (device+48) into a register, writes
+  the type-0 header and the constants through that local copy, and stores it back to device+48
+  only at the end. When it is short of room it calls `sub_82BB7548`, which first stores the
+  pointer, then `sub_82BB1608` (close + make room), then reloads it: a close by the SAME thread is
+  always at a packet boundary. So "header in one segment, constants at the start of the next"
+  needs ANOTHER thread to close the segment (`sub_82BB1280`: segment = device+15332 .. device+48,
+  then a new segment start after its INDIRECT_BUFFER packet) inside that window. The close sees the
+  stale device+48 and writes its own packet over the place being written, and the new segment
+  starts in the middle of the constants. This matches every bad buffer logged (2026-11-15 and
+  2026-11-23).
+- So a second thread uses the D3D device while the render thread draws, through a path the
+  0.4.0 handshake does not cover (it only covers `sub_82BA8358`). The fixes tried so far
+  (worker submit gate, render-thread close held during helpers) could not cover it.
+- Next test (needs the PC): (1) a probe on `sub_82BB7F20` and `sub_82BB1280` logging the
+  thread and the caller (lr) whenever the thread is not the render thread; (2) a candidate fix
+  behind `wwe2k15_d3d_ring_lock`: one recursive lock taken by `sub_82BB7F20` and by `sub_82BB1280`,
+  so a segment is never closed while another thread is in the middle of a constant upload (the
+  same thread may still close from inside, through `sub_82BB7548`). The probe tells whether more
+  writers with a cached pointer must be added to the lock.
