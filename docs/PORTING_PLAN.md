@@ -1304,3 +1304,24 @@ Proposed wins, in order: (a) UTF-8 cache folder for plume (smallest, helps hitch
 A) Driver pipeline cache folder in UTF-8: `device.cpp` passes `u8string()`; `plume-pipeline-cache.patch` rebuilt (plume e0c8871 + reblue patch, applies) builds every path with `std::filesystem::u8path` and prints to stderr if the folder cannot be created or the file cannot be written. Also copied into `C:\Dev\native-deps\plume`.
 B) `rexglue-sdk-disc-image-prefetch.patch` (applies on c94f5eb): `DiscImageFile::ReadSync` calls `PrefetchVirtualMemory` (reads of 64 KB or more, at most 16 MB per call) before the memcpy from the mapped image. SDK tree edited; SDK rebuild/install needed (`build.ps1 -Sdk`).
 To test (needs the PC slot): build with -Sdk; run once from a folder whose name has accents and non-Latin letters and check that `cache\*.vk.pcache` is written; ISO load A/B only shows on a hard disk.
+
+### 2026-12-19 (Rendu) #33 probe run: no cross-thread close during a constant upload
+
+- Probe (diff `work/dev/i33g_upload_probe_lock.diff`, log `work/dev/i33g_probe_run.log`, not
+  committed) hooking `sub_82BB7F20` (constant upload) and `sub_82BB1280` (segment close), native,
+  separate user_data_root, logo_loop3. The freeze came at round 2 with the usual bad buffer
+  (starts on `3ACCCCCD 3B360B61 ...`).
+- What it showed over 8.8 million calls:
+  - every constant upload ran on the render thread;
+  - only two threads ever closed a segment, the render thread and the main thread (helper path,
+    `sub_82BB1608` -> `sub_82BB1280`, 13 times);
+  - 0 closes while another thread was inside an upload.
+- So the 2026-12-07 hypothesis (a close by another thread inside `sub_82BB7F20`'s cached-pointer
+  window) is wrong for this repro, and the candidate lock was not tried (it can only act on an
+  overlap that does not happen).
+- Still open: what puts the next segment start on the constants. Leads: the main thread's own
+  writes (`sub_82BA8358` and its callees write at device+48 while the render thread is parked in
+  `sub_82BB0180`, which `sub_82BB1608` reaches from inside `sub_82BB7548` during an upload); or a
+  segment that the SDK command processor reads with the wrong length (dropping the last dwords of
+  the previous segment). Next step: log, at each close, the segment start/end and the dwords around
+  the boundary, and compare them with the bad buffer the command processor reports.
