@@ -1342,3 +1342,9 @@ To test (needs the PC slot): build with -Sdk; run once from a folder whose name 
   off by default): at every `sub_82BB1280` call it walks the segment about to be closed and, when
   the last packet runs past the end, logs the closing thread, its caller and the guest call
   chain. That names the code path that closes in the middle of a packet, at the moment it does.
+
+## 2026-12-19 (Perf) #47 wins A and B tested (RTX 5070 Ti, windowed 1280x720, muted, separate user_data_root, save hashes identical before/after)
+Build: `build.ps1 -Sdk` OK (needs the VS Installer dir in PATH, else vcvars cannot find vswhere). Test exe folder with accents and Cyrillic (`Tést_Жук`):
+- A: native 1v1 from a TU4 folder: `cache\a69b...vk.pcache` (4 MB) written in that folder; 60 fps in the match, no error. (The old code is not available to compare; a name that the ANSI page cannot encode is the case it could not handle.)
+- B: same folder, `--game_data_root=...\WWE2K15-test.iso` (7.6 GB, on SSD, log "Disc image: title update read from ..."): boots in 6.2 s to the first pacing line (same as the folder run, 6.2 s), 1v1 match reached at 60 fps. No speed claim: SSD only; the prefetch matters on a hard disk.
+Note: ab3.sh forces its own `--game_data_root`; for an ISO run use a copy of it without that argument (work/dev/ab3_iso.sh).
