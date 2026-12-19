@@ -14,7 +14,7 @@ index 2048557..fd2be4f 100644
 +
  #include "plume_render_interface_builders.h"
 diff --git a/plume_vulkan.cpp b/plume_vulkan.cpp
-index f212df1..7b73096 100644
+index f212df1..6d2785a 100644
 --- a/plume_vulkan.cpp
 +++ b/plume_vulkan.cpp
 @@ -11,7 +11,11 @@
@@ -54,7 +54,7 @@ index f212df1..7b73096 100644
          if (res != VK_SUCCESS) {
              fprintf(stderr, "vkCreateGraphicsPipelines failed with error code 0x%X.\n", res);
              return;
-@@ -4198,6 +4209,111 @@ namespace plume {
+@@ -4198,6 +4209,118 @@ namespace plume {
          if (!nullDescriptorSupported) {
              nullBuffer = createBuffer(RenderBufferDesc::DefaultBuffer(16, RenderBufferFlag::VERTEX));
          }
@@ -78,9 +78,14 @@ index f212df1..7b73096 100644
 +                snprintf(uuid + 2 * i, 3, "%02x", physicalDeviceProperties.pipelineCacheUUID[i]);
 +            }
 +            std::error_code error;
-+            std::filesystem::create_directories(g_pipelineCacheDirectory, error);
-+            pipelineCachePath = (std::filesystem::path(g_pipelineCacheDirectory) / (std::string(uuid) + ".vk.pcache")).string();
-+            std::ifstream file(pipelineCachePath, std::ios::binary | std::ios::ate);
++            // The directory and file names are UTF-8 (a user folder with accents or non-Latin letters must not go
++            // through the ANSI code page, or the cache is silently never written).
++            std::filesystem::create_directories(std::filesystem::u8path(g_pipelineCacheDirectory), error);
++            if (error) {
++                fprintf(stderr, "Vulkan pipeline cache: cannot create the folder (%s).\n", error.message().c_str());
++            }
++            pipelineCachePath = g_pipelineCacheDirectory + "/" + uuid + ".vk.pcache";
++            std::ifstream file(std::filesystem::u8path(pipelineCachePath), std::ios::binary | std::ios::ate);
 +            if (file) {
 +                const std::streamsize size = file.tellg();
 +                if (size > 0 && size < (std::streamsize(1) << 30)) {
@@ -146,17 +151,19 @@ index f212df1..7b73096 100644
 +        data.resize(size);
 +        const std::string tempPath = pipelineCachePath + ".tmp";
 +        {
-+            std::ofstream file(tempPath, std::ios::binary | std::ios::trunc);
++            std::ofstream file(std::filesystem::u8path(tempPath), std::ios::binary | std::ios::trunc);
 +            if (!file.write(data.data(), std::streamsize(data.size()))) {
++                fprintf(stderr, "Vulkan pipeline cache: cannot write %s.\n", tempPath.c_str());
 +                return;
 +            }
 +        }
 +
 +        std::error_code error;
-+        std::filesystem::rename(tempPath, pipelineCachePath, error);
++        const std::filesystem::path finalPath = std::filesystem::u8path(pipelineCachePath);
++        std::filesystem::rename(std::filesystem::u8path(tempPath), finalPath, error);
 +        if (error) {
-+            std::filesystem::remove(pipelineCachePath, error);
-+            std::filesystem::rename(tempPath, pipelineCachePath, error);
++            std::filesystem::remove(finalPath, error);
++            std::filesystem::rename(std::filesystem::u8path(tempPath), finalPath, error);
 +        }
 +
 +        pipelineCacheUnsaved.store(0, std::memory_order_relaxed);
@@ -166,7 +173,7 @@ index f212df1..7b73096 100644
      }
  
      VulkanDevice::~VulkanDevice() {
-@@ -4476,6 +4592,12 @@ namespace plume {
+@@ -4476,6 +4599,12 @@ namespace plume {
      void VulkanDevice::release() {
          nullBuffer = nullptr; // force destruction before destroying allocator
  

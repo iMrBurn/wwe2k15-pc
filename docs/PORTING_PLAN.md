@@ -1230,3 +1230,121 @@ Removed on 2026-11-15: no visible effect was ever proven (issues #19, #32, #42),
 - **30 fps mode (SetFrameRate 60 -> 30, cvar wwe2k15_30fps): NOT shippable yet.** The pacing is a clean 30.0 fps (log "SetFrameRate(60) -> 30"), but the game dies about 7 s after the title appears: "Unhandled guest access violation: read of guest 0x0" on a guest worker thread, faulting function `sub_829B15B8` (a stream/state-machine update: state 12, 5400, virtual call through `*(this+12)`, called from `sub_829A37D0`/`sub_829A0898`; it runs right after the usual failed open of `Sound\streaming_install.pck`). Same build at 60: no crash. Variants tried: skip drop/back-to-60 hooks, or keep them and re-apply 30 after "back to 60": same crash, so it is the 30 fps timing itself, not the hooks. Not explained (audio muted in the tests). Next idea if wanted: apply the 30 only once a match starts (call the game's own "drop to 30" `sub_82AB1668` at match load and skip "back to 60" until the match ends), which never exposes the title/stream code to 30. The work-in-progress patch is saved outside Git in `work/univ2k15/30fps_wip.patch`; the tree has no 30 fps code.
 - **Shader wait knob** (committed, no behaviour change): cvar `svr_shader_wait_ms` (default 2000 = as before) replaces the hard-coded 2 s a draw waits for its run-time converted shader; a small value (e.g. 50) skips the draw for the frame and retries next frame.
 - Test (empty shader cache, 1 conversion thread, Job-object CPU cap of 1 core, demo match): both settings behave the same here: 609 shaders in 16 s, 5-6 "a draw waited" lines of 5-113 ms (at 50 ms one draw "not ready, skipped"), first minute 52-60 fps with gaps of 60-260 ms, then 60 fps. The reporter's 87 s on a Ryzen 3 3250U could not be reproduced: this CPU converts a shader in ~0.026 s with the cap, the 3250U needs ~0.14 s each. So (d) is unproven; it is available as `--svr_shader_wait_ms=50` for the reporter to try, with a risk of objects missing for a moment while shaders convert.
+
+### 2026-11-23 (Rendu) #33: render-thread segment close held during helpers, not enough
+
+- `sub_82BB1608` (TU4) makes room in the ring and closes the current segment through
+  `sub_82BB1280` (segment = device+15332 .. write pointer device+48, then an INDIRECT_BUFFER packet
+  via `sub_82BB0B30` + `sub_82BB1080`). The render thread calls it from inside its ring wait
+  `sub_82BB0180`, where the handshake parks it.
+- Tried (diff `work/dev/i33f_kick_hold.diff`, not committed): when the parked render thread calls
+  `sub_82BB1608`, it leaves the park and waits for a running helper first. It acted (86 closes held,
+  0 over 100 ms) but native logo_loop3 still froze at round 1 with the same bad buffer (starts on
+  the constants `3ACCCCCD 3B360B61 ...`).
+- Note: `sub_82BA8358` itself only writes a short register packet (and may call `sub_82BB1608` and
+  `sub_82BB0180`); the 32-constant rect-list packet that gets split is not written in its own body.
+  Next: find which function writes `001F4000` + 32 constants + the rect list in that frame, on which
+  thread, and whether it reserves header and payload separately (a close between two of its own
+  reserves would split it with no other thread involved).
+
+## 2026-11-30 (Launcher): a bare modifier key cannot be bound (issue #46)
+
+- Symptom: binding Shift or Ctrl alone to LT (or any button) never fired; the player's submissions stopped answering.
+- Cause (SDK `src/input/mnk/mnk_input_driver.cpp`, `TokenPressed`): modifier matching is exact. A bind token
+  "Shift" has no "+" so `TakeModifiers` leaves it alone and it is read as the key `kShift` with `want = 0`, but while
+  Shift is held `LiveModifiers()` is `kModShift`, so `want != live_mods` was always true.
+- Fix: parse the key first and, when it is itself `kShift` / `kControl` / `kMenu`, clear that modifier's own bit from
+  the live mask before comparing. "Shift+Up", "Up" and "Ctrl+Shift" keep their meaning. Patch:
+  `port/patches/rexglue-sdk-mnk-modifier-bind.patch` (applies on c94f5eb with the other patches).
+- Status: SDK edited, patch written and checked to apply; not yet rebuilt or tested in game (needs the PC).
+
+## 2026-12-07 (Crash analysis): #48 CM Punk vs Triple H (Kevin Nash interference), null read 0x10
+- v0.5.0-beta native map (`C:\Dev\work_symbols\v0.5.0-beta`, no exe there: symbolised by hand with the .map file): fault `sub_82AA9A98`+0x1A, called from `sub_82AAFCE8`+0x1263 <- `sub_82AA1F10` <- `sub_82AB0500`: the same render-thread command list as #44 (see 2026-11-23). It is command type 9: `sub_82AA9A98(obj = low word of [cmd+16])`, which does `lwz [obj+16]` then `[[obj+16]+532]`. Fault 0x10 = obj NULL. Same family: a queued command whose object is gone (here probably the interference / second wrestler's object during the entrance-to-match switch).
+- Guard added in `crash_guards.cpp` (hook of `sub_82AA9A98`: NULL obj or NULL [obj+16] -> skip, logged "crash guard: sub_82AA9A98 skipped"). NOT built and NOT tested (Main asked for no build/launch without OK).
+- Triple H model glitch at match start: not analysed (needs the report's screenshot / a run); no code evidence either way.
+
+### 2026-12-07 (Rendu) #33: who writes the 32-constant packet that gets split (offline)
+
+- The packet is written by `sub_82BB7F20` (TU4): the shader-constant flush (register base in r5:
+  0x4000 vertex/ALU, 0x4400 pixel; dirty bitmask in r4). It is called by the draw paths
+  `sub_82BB39B0`, `sub_82BB4060`, `sub_82BB4480`, by `sub_82BA8F30`, and by the rect-list draws
+  `sub_82BABC80` / `sub_82BAC140` (these also write the `C0012201` DRAW_INDX rect list).
+  `sub_82BABC80` is reached from 7 places (`sub_8277FB40`, `sub_82B15D50`, `sub_82B19858`,
+  `sub_82B199D8`, `sub_82B19B98`, `sub_82BAD3E0`, `sub_832E6C40`); `sub_82BAC140` from `sub_82AAEB00`.
+  Not from `sub_82BA8358`, which only writes a short register packet.
+- How it splits: `sub_82BB7F20` loads the shared write pointer (device+48) into a register, writes
+  the type-0 header and the constants through that local copy, and stores it back to device+48
+  only at the end. When it is short of room it calls `sub_82BB7548`, which first stores the
+  pointer, then `sub_82BB1608` (close + make room), then reloads it: a close by the SAME thread is
+  always at a packet boundary. So "header in one segment, constants at the start of the next"
+  needs ANOTHER thread to close the segment (`sub_82BB1280`: segment = device+15332 .. device+48,
+  then a new segment start after its INDIRECT_BUFFER packet) inside that window. The close sees the
+  stale device+48 and writes its own packet over the place being written, and the new segment
+  starts in the middle of the constants. This matches every bad buffer logged (2026-11-15 and
+  2026-11-23).
+- So a second thread uses the D3D device while the render thread draws, through a path the
+  0.4.0 handshake does not cover (it only covers `sub_82BA8358`). The fixes tried so far
+  (worker submit gate, render-thread close held during helpers) could not cover it.
+- Next test (needs the PC): (1) a probe on `sub_82BB7F20` and `sub_82BB1280` logging the
+  thread and the caller (lr) whenever the thread is not the render thread; (2) a candidate fix
+  behind `wwe2k15_d3d_ring_lock`: one recursive lock taken by `sub_82BB7F20` and by `sub_82BB1280`,
+  so a segment is never closed while another thread is in the middle of a constant upload (the
+  same thread may still close from inside, through `sub_82BB7548`). The probe tells whether more
+  writers with a cached pointer must be added to the lock.
+
+## 2026-12-07 (Perf) #47 study (i7-4710HQ 4c/8t, GTX 860M, native 720p, .iso, accented user path): offline only, nothing built or run
+No log of #47 was available to me (GitHub is Main's): the points below come from reading the code and the older notes; ask the player for the log of one match (first and second run).
+1) Resolution: a discrete GPU with under 3.5 GB of video memory stays at 720p in automatic mode (`SvrRenderScale`, deliberate, 2026-11). A GTX 860M (about 1.2 TFLOPS) at 45-55 fps in the ring is GPU-bound; the cheap answer for this player is the launcher's 540p choice (`svr_render_scale=540`), not a code change. Making 540p automatic for every small discrete GPU would lower the picture of RX 560 / GT 1030 PCs that hold 60: not proposed.
+2) Persistent caches and the accented path (possible, unconfirmed): `native_shaders.bin` (`_wfopen`), `pipelines.bin` (std::filesystem) are wide-safe, but `device.cpp:344` hands the driver pipeline cache folder to plume as `(exe folder / "cache").string()`, i.e. the ANSI code page, and the plume patch stores it in a `std::string`. A user-folder character outside the Windows code page becomes `?`, the folder cannot be created, and the driver cache is silently never saved or loaded: every launch recompiles every pipeline (entrance / finisher / pre-match hitches come back each time on a slow driver). Safe fix: pass `u8string()` and build the path with `std::filesystem::u8path` inside the plume patch (and log whether the cache file was opened). Needs one tester check: does `cache\*.vk.pcache` exist next to the exe after a match?
+3) Slow loading from .iso: `DiscImageDevice` maps the whole image (`MappedMemory`, read-only) and `DiscImageFile::ReadSync` is a `memcpy` from the mapping, so every first touch is a page fault served by the disk in small pieces; on a hard disk or a laptop 5400 rpm drive that is the cost of a load (an unpacked folder reads with big sequential ReadFile calls). Safe fix (SDK patch, disc-image): call `PrefetchVirtualMemory` on the requested range (up to a few MB) before the copy, so the OS issues one large read. Read-only, no change to the data returned; a loading-time A/B needs the ISO on a hard disk (the test ISO here is on an SSD, so no gain would show: ask the player the drive type, and whether a game folder instead of the ISO loads faster).
+4) CPU for 4 cores / 8 threads: nothing to change. Shader conversion uses `logical - 2` = 6 threads at below-normal priority, the old 2-core profiles (2026-10-30, 2026-11-03) show 1v1 and 4-way at about 1 core of work; a 4c/8t Haswell is not CPU-bound at 45-55 fps with a GPU this size.
+Proposed wins, in order: (a) UTF-8 cache folder for plume (smallest, helps hitches on every later run if the cause is real); (b) ISO prefetch (helps loading on hard disks). Neither built yet: waiting for Main's go for the build and a short test.
+
+## 2026-12-07 (Perf) #47 wins A and B coded (not built, not run)
+A) Driver pipeline cache folder in UTF-8: `device.cpp` passes `u8string()`; `plume-pipeline-cache.patch` rebuilt (plume e0c8871 + reblue patch, applies) builds every path with `std::filesystem::u8path` and prints to stderr if the folder cannot be created or the file cannot be written. Also copied into `C:\Dev\native-deps\plume`.
+B) `rexglue-sdk-disc-image-prefetch.patch` (applies on c94f5eb): `DiscImageFile::ReadSync` calls `PrefetchVirtualMemory` (reads of 64 KB or more, at most 16 MB per call) before the memcpy from the mapped image. SDK tree edited; SDK rebuild/install needed (`build.ps1 -Sdk`).
+To test (needs the PC slot): build with -Sdk; run once from a folder whose name has accents and non-Latin letters and check that `cache\*.vk.pcache` is written; ISO load A/B only shows on a hard disk.
+
+### 2026-12-19 (Rendu) #33 probe run: no cross-thread close during a constant upload
+
+- Probe (diff `work/dev/i33g_upload_probe_lock.diff`, log `work/dev/i33g_probe_run.log`, not
+  committed) hooking `sub_82BB7F20` (constant upload) and `sub_82BB1280` (segment close), native,
+  separate user_data_root, logo_loop3. The freeze came at round 2 with the usual bad buffer
+  (starts on `3ACCCCCD 3B360B61 ...`).
+- What it showed over 8.8 million calls:
+  - every constant upload ran on the render thread;
+  - only two threads ever closed a segment, the render thread and the main thread (helper path,
+    `sub_82BB1608` -> `sub_82BB1280`, 13 times);
+  - 0 closes while another thread was inside an upload.
+- So the 2026-12-07 hypothesis (a close by another thread inside `sub_82BB7F20`'s cached-pointer
+  window) is wrong for this repro, and the candidate lock was not tried (it can only act on an
+  overlap that does not happen).
+- Still open: what puts the next segment start on the constants. Leads: the main thread's own
+  writes (`sub_82BA8358` and its callees write at device+48 while the render thread is parked in
+  `sub_82BB0180`, which `sub_82BB1608` reaches from inside `sub_82BB7548` during an upload); or a
+  segment that the SDK command processor reads with the wrong length (dropping the last dwords of
+  the previous segment). Next step: log, at each close, the segment start/end and the dwords around
+  the boundary, and compare them with the bad buffer the command processor reports.
+
+### 2026-12-19 (Rendu, later) #33 offline: the split is not inside the game's own upload code
+
+- `sub_82BB7548` (the "not enough room" path of `sub_82BB7F20`) splits a big constant upload
+  cleanly: each piece gets its own type-0 header with its own count (a multiple of 16), the
+  pointer is stored, then `sub_82BB1608` closes and the loop goes on with a new header. So no
+  same-thread split comes from the upload code.
+- Geometry of every bad buffer: the new segment starts 8 dwords after the end of the previous
+  one. That is the kick record `sub_82BB1280` writes at the old end (through `sub_82BB0B30` and
+  `sub_82BB1080`), then padding up to 32 bytes (new start = (end + 16 + 31) & ~31). So the previous
+  segment really ended right after a type-0 header and some of its constants, and the closer
+  wrote its record over the next constants. Whoever closed it saw device+48 pointing into the
+  middle of a packet.
+- Next probe (coded, not built: `work/dev/i33h_segment_check.diff`, cvar `wwe2k15_d3d_segment_check`,
+  off by default): at every `sub_82BB1280` call it walks the segment about to be closed and, when
+  the last packet runs past the end, logs the closing thread, its caller and the guest call
+  chain. That names the code path that closes in the middle of a packet, at the moment it does.
+
+## 2026-12-19 (Perf) #47 wins A and B tested (RTX 5070 Ti, windowed 1280x720, muted, separate user_data_root, save hashes identical before/after)
+Build: `build.ps1 -Sdk` OK (needs the VS Installer dir in PATH, else vcvars cannot find vswhere). Test exe folder with accents and Cyrillic (`Tést_Жук`):
+- A: native 1v1 from a TU4 folder: `cache\a69b...vk.pcache` (4 MB) written in that folder; 60 fps in the match, no error. (The old code is not available to compare; a name that the ANSI page cannot encode is the case it could not handle.)
+- B: same folder, `--game_data_root=...\WWE2K15-test.iso` (7.6 GB, on SSD, log "Disc image: title update read from ..."): boots in 6.2 s to the first pacing line (same as the folder run, 6.2 s), 1v1 match reached at 60 fps. No speed claim: SSD only; the prefetch matters on a hard disk.
+Note: ab3.sh forces its own `--game_data_root`; for an ISO run use a copy of it without that argument (work/dev/ab3_iso.sh).

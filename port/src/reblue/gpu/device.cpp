@@ -341,7 +341,9 @@ bool Video::CreateHostDevice(rex::ui::Window *window) {
     // plume-pipeline-cache.patch: the driver's pipeline cache lives in cache/ beside the exe (a
     // driver blob, never packaged), so pipelines compiled once are not compiled again next launch.
     {
-      const auto cache_dir = (rex::filesystem::GetExecutableFolder() / "cache").string();
+      // UTF-8, not the ANSI code page: a folder with accents or non-Latin letters must still work.
+      const auto cache_u8 = (rex::filesystem::GetExecutableFolder() / "cache").u8string();
+      const std::string cache_dir(reinterpret_cast<const char *>(cache_u8.data()), cache_u8.size());
       plume::setVulkanPipelineCacheDirectory(cache_dir.c_str());
     }
 #endif

@@ -18,6 +18,7 @@ REXCVAR_DEFINE_BOOL(wwe2k15_crash_guards, true, "WWE2K15",
 
 REX_EXTERN(__imp__sub_8253D490);
 REX_EXTERN(__imp__sub_82AAFCE8);
+REX_EXTERN(__imp__sub_82AA9A98);
 
 namespace {
 
@@ -98,4 +99,20 @@ extern "C" REX_FUNC(sub_82AAFCE8) {
     }
   }
   __imp__sub_82AAFCE8(ctx, base);
+}
+
+// sub_82AA9A98(obj r3): command type 9 of the same command list (see sub_82AAFCE8). It reads
+// [r3+16] and then [[r3+16]+532] without testing. Issue #48 (CM Punk vs Triple H, Kevin Nash
+// interference): the command's object pointer was NULL, read of guest 0x10. Same family as #44:
+// a queued command outliving the object it names. NULL object or NULL [obj+16]: skip.
+extern "C" REX_FUNC(sub_82AA9A98) {
+  const uint32_t obj = ctx.r3.u32;
+  if (REXCVAR_GET(wwe2k15_crash_guards) && (obj < 0x10000 || Ld32(base, obj + 16) < 0x10000)) {
+    static std::atomic<uint32_t> skipped{0};
+    if (skipped.fetch_add(1) < 8)
+      REXLOG_WARN("crash guard: sub_82AA9A98 skipped, object {:08X} lr {:08X}", obj,
+                  uint32_t(ctx.lr));
+    return;
+  }
+  __imp__sub_82AA9A98(ctx, base);
 }
