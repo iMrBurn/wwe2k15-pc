@@ -1325,3 +1325,20 @@ To test (needs the PC slot): build with -Sdk; run once from a folder whose name 
   segment that the SDK command processor reads with the wrong length (dropping the last dwords of
   the previous segment). Next step: log, at each close, the segment start/end and the dwords around
   the boundary, and compare them with the bad buffer the command processor reports.
+
+### 2026-12-19 (Rendu, later) #33 offline: the split is not inside the game's own upload code
+
+- `sub_82BB7548` (the "not enough room" path of `sub_82BB7F20`) splits a big constant upload
+  cleanly: each piece gets its own type-0 header with its own count (a multiple of 16), the
+  pointer is stored, then `sub_82BB1608` closes and the loop goes on with a new header. So no
+  same-thread split comes from the upload code.
+- Geometry of every bad buffer: the new segment starts 8 dwords after the end of the previous
+  one. That is the kick record `sub_82BB1280` writes at the old end (through `sub_82BB0B30` and
+  `sub_82BB1080`), then padding up to 32 bytes (new start = (end + 16 + 31) & ~31). So the previous
+  segment really ended right after a type-0 header and some of its constants, and the closer
+  wrote its record over the next constants. Whoever closed it saw device+48 pointing into the
+  middle of a packet.
+- Next probe (coded, not built: `work/dev/i33h_segment_check.diff`, cvar `wwe2k15_d3d_segment_check`,
+  off by default): at every `sub_82BB1280` call it walks the segment about to be closed and, when
+  the last packet runs past the end, logs the closing thread, its caller and the guest call
+  chain. That names the code path that closes in the middle of a packet, at the moment it does.
