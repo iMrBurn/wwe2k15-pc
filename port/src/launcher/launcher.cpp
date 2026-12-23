@@ -1720,6 +1720,33 @@ const char* SdkKeyName(ImGuiKey k) {
 
 // The key pressed this frame (with Shift/Ctrl/Alt prefixes), "" if none, "\x1b" for Escape.
 std::string PressedSdkKey() {
+  // A modifier pressed and released alone is a bind on its own (issue #46; the SDK reads "Shift" /
+  // "Control" / "Alt"). It is only taken on release so that Shift+Up and the like can still be typed.
+  static const struct { ImGuiKey l, r; const char* name; } mods[] = {
+      {ImGuiKey_LeftShift, ImGuiKey_RightShift, "Shift"},
+      {ImGuiKey_LeftCtrl, ImGuiKey_RightCtrl, "Control"},
+      {ImGuiKey_LeftAlt, ImGuiKey_RightAlt, "Alt"}};
+  static int lone_mod = -1;  // modifier held down with nothing else pressed yet
+  bool other_key = false;
+  for (int k = ImGuiKey_NamedKey_BEGIN; k < ImGuiKey_NamedKey_END; ++k) {
+    const ImGuiKey key = (ImGuiKey)k;
+    if (key == ImGuiKey_LeftShift || key == ImGuiKey_RightShift || key == ImGuiKey_LeftCtrl ||
+        key == ImGuiKey_RightCtrl || key == ImGuiKey_LeftAlt || key == ImGuiKey_RightAlt ||
+        key == ImGuiKey_LeftSuper || key == ImGuiKey_RightSuper || key == ImGuiKey_ReservedForModShift ||
+        key == ImGuiKey_ReservedForModCtrl || key == ImGuiKey_ReservedForModAlt || key == ImGuiKey_ReservedForModSuper)
+      continue;
+    if (ImGui::IsKeyPressed(key, false)) other_key = true;
+  }
+  if (other_key) lone_mod = -1;
+  else {
+    for (int i = 0; i < 3; ++i) {
+      if (ImGui::IsKeyPressed(mods[i].l, false) || ImGui::IsKeyPressed(mods[i].r, false)) lone_mod = i;
+      else if (lone_mod == i && !ImGui::IsKeyDown(mods[i].l) && !ImGui::IsKeyDown(mods[i].r)) {
+        lone_mod = -1;
+        return mods[i].name;
+      }
+    }
+  }
   for (int k = ImGuiKey_NamedKey_BEGIN; k < ImGuiKey_NamedKey_END; ++k) {
     const ImGuiKey key = (ImGuiKey)k;
     if (!ImGui::IsKeyPressed(key, false)) continue;
