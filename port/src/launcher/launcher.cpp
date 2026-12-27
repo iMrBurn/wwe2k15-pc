@@ -13,6 +13,7 @@
 #include <cfloat>
 #include <chrono>
 #include <cstdlib>
+#include <cstring>
 #include <cmath>
 #include <filesystem>
 #include <fstream>
@@ -27,6 +28,7 @@
 #include "imgui_impl_win32.h"
 #include "i18n.h"
 #include "saves.h"
+#include "save_archive.h"
 #include "stfs.h"
 #include "updater.h"
 
@@ -1864,67 +1866,7 @@ std::string FormatSize(uint64_t bytes) {
   return buf;
 }
 
-void DrawSaves(ImDrawList* d, ImVec2 o, ImVec2 area) {
-  static std::vector<saves::Backup> backups;
-  static uint64_t current_bytes = 0;
-  static int current_files = 0;
-  static double refreshed_at = -100;
-  const double now = ImGui::GetTime();
-  if (now - refreshed_at > 3.0) {  // folder scans are not free; refresh every few seconds
-    backups = saves::ListBackups(user_data);
-    current_bytes = 0;
-    current_files = 0;
-    for (const auto& p : saves::ProfileFolders(user_data)) current_bytes += saves::FolderSize(p, &current_files);
-    refreshed_at = now;
-  }
-  const bool running = game_process && WaitForSingleObject(game_process, 0) == WAIT_TIMEOUT;
-
-  Panel(d, o, {o.x + area.x, o.y + area.y});
-  SectionTitle(d, {o.x + 40, o.y + 26}, tr("SAUVEGARDES"), tr("Copies de sécurité de tes parties"));
-  const std::string cur = current_files
-      ? std::string(tr("Sauvegardes actuelles : ")) + std::to_string(current_files) + tr(" fichier(s), ") + FormatSize(current_bytes)
-      : std::string(tr("Aucune sauvegarde pour l'instant (elles apparaissent après la première partie)."));
-  d->AddText(ui_font, 18, {o.x + 48, o.y + 108}, kWhite, cur.c_str());
-
-  ImGui::SetCursorScreenPos({o.x + 48, o.y + 146});
-  if (Tile("backup_now", tr("SAUVEGARDER MAINTENANT"), {300, 48}, false, true, 19)) {
-    std::string err;
-    status = saves::CreateBackup(user_data, err) ? tr("Copie de sécurité créée.")
-             : err == "empty" ? tr("Rien à sauvegarder pour l'instant.") : std::string(tr("Échec de la copie : ")) + err;
-    refreshed_at = -100;
-  }
-  ImGui::SetCursorScreenPos({o.x + 368, o.y + 146});
-  if (Tile("saves_open", tr("OUVRIR LE DOSSIER"), {260, 48}, false, false, 19)) OpenFolder(user_data);
-  ImGui::SetCursorScreenPos({o.x + 48, o.y + 214});
-  if (ImGui::Checkbox(tr("Copie automatique avant chaque lancement (garde les 10 dernières)"), &opt.auto_backup)) SaveOptions();
-
-  d->AddText(ui_font, 18, {o.x + 48, o.y + 262}, kWhite, tr("COPIES DE SÉCURITÉ"));
-  if (backups.empty()) {
-    d->AddText(ui_font, 16, {o.x + 48, o.y + 292}, kMuted, tr("Aucune copie pour l'instant."));
-  }
-  float y = o.y + 292;
-  for (size_t i = 0; i < backups.size() && i < 6; ++i) {
-    const auto& b = backups[i];
-    std::string when = b.name;  // yyyy-mm-dd_hh-mm-ss -> yyyy-mm-dd hh:mm:ss
-    if (when.size() == 19) { when[10] = ' '; when[13] = ':'; when[16] = ':'; }
-    const std::string line = when + "   " + FormatSize(b.bytes);
-    d->AddText(ui_font, 17, {o.x + 48, y + 10}, kWhite, line.c_str());
-    ImGui::SetCursorScreenPos({o.x + 420, y});
-    ImGui::PushID(static_cast<int>(i));
-    if (Tile("restore", tr("RESTAURER"), {170, 38}, false, false, 16)) {
-      if (running) status = tr("Ferme le jeu avant de restaurer une sauvegarde.");
-      else {
-        std::string err;
-        status = saves::RestoreBackup(user_data, b, err) ? tr("Sauvegarde restaurée.")
-                                                          : std::string(tr("Échec de la restauration : ")) + err;
-      }
-      refreshed_at = -100;
-    }
-    ImGui::PopID();
-    y += 44;
-  }
-  if (!status.empty()) d->AddText(ui_font, 17, {o.x + 48, o.y + area.y - 40}, kWhite, status.c_str());
-}
+#include "saves_ui.inl"
 
 // Newest crash/freeze report written since the last launch, if any.
 fs::path NewestReport() {
