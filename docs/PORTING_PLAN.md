@@ -1514,3 +1514,10 @@ shared build folder (about 17 min): do it only in a Perf slot and end with the b
   every object's previous and current transforms from the renderer: a large job.
 - Proposed first step, about one PC slot: a hidden `wwe2k15_fps_test = 120` in a 1v1, timing the match
   clock, a walk across the ring and one move against 60. If those three differ, stop there.
+
+### 2026-12-27 (later): diagnostic and first step on free match rules (code only, not built, not run)
+- `crash_guards.cpp`: hooks of the two command builders (`sub_82AABEF0` type 9, `sub_82AABFB8` type 43). An object already NULL / cleared at queue time logs "crash guard: dead object queued ... queued by lr"; an object that dies later gets "queued by lr" in the two guard messages. At the next run, look for these lines and map the lr to a function.
+- Free match rules picked first (Royal Rumble arena select: the game has `MatchUp_RR_NoArena` variants, built by `sub_82A096A8` with the same flags as `MatchUp_RR`, so the arena restriction is not in that factory; not found).
+- 2K15 has screen classes `MatchCreator_Rules` (ctor `sub_82A0BAC8`, vtable 0x82057158) and `MatchCreator_WinCondition` (ctor `sub_82A0CC40`, vtable 0x820571E0), factory `sub_82A09030`. Not known yet: whether a menu reaches them, and where rows are allowed / greyed.
+- New `match_rules_probe.cpp` (cvar `wwe2k15_match_rules_probe`, default false): logs these two screens' objects at build and setup. Run: open every match options / rules screen for a few match types with the cvar on, then read the `[rules]` lines.
+- Both files pass `clang-cl -fsyntax-only` (no object written, build folder untouched).

@@ -19,6 +19,8 @@ REXCVAR_DEFINE_BOOL(wwe2k15_crash_guards, true, "WWE2K15",
 REX_EXTERN(__imp__sub_8253D490);
 REX_EXTERN(__imp__sub_82AAFCE8);
 REX_EXTERN(__imp__sub_82AA9A98);
+REX_EXTERN(__imp__sub_82AABEF0);
+REX_EXTERN(__imp__sub_82AABFB8);
 
 namespace {
 
@@ -26,6 +28,31 @@ uint32_t Ld32(const uint8_t* base, uint32_t addr) {
   uint32_t v;
   std::memcpy(&v, base + addr, 4);
   return __builtin_bswap32(v);
+}
+
+// Who queued which object: the two command builders below record (object, caller) here, so that a
+// guard that later finds the object dead can name the code that queued it. One 64-bit word per slot
+// (object in the high half, caller address in the low half), last writer wins.
+std::atomic<uint64_t> g_queued[4096];
+
+uint32_t QueuedBy(uint32_t obj) {
+  const uint64_t v = g_queued[(obj >> 4) & 4095].load(std::memory_order_relaxed);
+  return uint32_t(v >> 32) == obj ? uint32_t(v) : 0;
+}
+
+// r4 of both builders points to the 8-byte handle {context, object}. An object that is already NULL
+// or cleared when it is queued is logged here; one that dies later is named by the guards.
+void NoteQueued(const uint8_t* base, uint32_t type, uint32_t handle, uint32_t lr) {
+  if (!REXCVAR_GET(wwe2k15_crash_guards) || handle < 0x10000) return;
+  const uint32_t obj = Ld32(base, handle + 4);
+  if (obj >= 0x10000) {
+    g_queued[(obj >> 4) & 4095].store(uint64_t(obj) << 32 | lr, std::memory_order_relaxed);
+    if (Ld32(base, obj)) return;
+  }
+  static std::atomic<uint32_t> logged{0};
+  if (logged.fetch_add(1) < 16)
+    REXLOG_WARN("crash guard: dead object queued in the command list (type {}), object {:08X} "
+                "queued by lr {:08X}", type, obj, lr);
 }
 
 }  // namespace
@@ -76,8 +103,8 @@ extern "C" REX_FUNC(sub_82AAFCE8) {
           static std::atomic<uint32_t> skipped{0};
           if (skipped.fetch_add(1) < 8)
             REXLOG_WARN("crash guard: command-list call skipped (sub_82AAFCE8 type 43), object {:08X} "
-                        "vtable {:08X} method {:08X} cmd {:08X} lr {:08X}", obj, vt, fn, cmd,
-                        uint32_t(ctx.lr));
+                        "vtable {:08X} method {:08X} cmd {:08X} queued by lr {:08X}", obj, vt, fn,
+                        cmd, QueuedBy(obj));
           return;
         }
       }
@@ -110,9 +137,20 @@ extern "C" REX_FUNC(sub_82AA9A98) {
   if (REXCVAR_GET(wwe2k15_crash_guards) && (obj < 0x10000 || Ld32(base, obj + 16) < 0x10000)) {
     static std::atomic<uint32_t> skipped{0};
     if (skipped.fetch_add(1) < 8)
-      REXLOG_WARN("crash guard: sub_82AA9A98 skipped, object {:08X} lr {:08X}", obj,
-                  uint32_t(ctx.lr));
+      REXLOG_WARN("crash guard: sub_82AA9A98 skipped, object {:08X} queued by lr {:08X}", obj,
+                  QueuedBy(obj));
     return;
   }
   __imp__sub_82AA9A98(ctx, base);
+}
+
+// Builders of command types 9 and 43 (see the two guards above). Diagnostic only.
+extern "C" REX_FUNC(sub_82AABEF0) {
+  NoteQueued(base, 9, ctx.r4.u32, uint32_t(ctx.lr));
+  __imp__sub_82AABEF0(ctx, base);
+}
+
+extern "C" REX_FUNC(sub_82AABFB8) {
+  NoteQueued(base, 43, ctx.r4.u32, uint32_t(ctx.lr));
+  __imp__sub_82AABFB8(ctx, base);
 }
