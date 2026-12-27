@@ -133,3 +133,19 @@ Full field-by-field decoding is not done yet.
 - Minor show created on Wednesday: ROSTERS box = "Please select up to 2 Major Shows to host the Minor Show. If you select 2, those Major Shows will be joint hosts." Picking the free Major show (roster size 0, marked ACTIVE) worked and ACCEPT was accepted; the minor show appears in the calendar.
 - Deleting shows (calendar, P key = "Delete this show?" YES/NO): deleting a minor show and a weekly Major show (SmackDown on Fridays of June) works; PPVs are protected: "This show cannot be deleted. To play Universe, there needs to be at least 1 PPV event in each calendar month." After deleting SmackDown, 6 more events were simulated with no problem. So "one Major show + minor shows" is reachable from the stock UI.
 - Not done: title + 1-2 wrestler roster (the picker did not accept a selection by keys), 4 *full* weeks with the Thursday free show still around, and an in-game check of the Minor show playing.
+
+## 15. 1.0 Universe items (2026-12-27, from the existing study, no new reverse yet)
+Already there: stock UI allows "one Major show + minor shows"; free shows (no title / empty roster) behind
+`wwe2k15_universe_free_shows` and `_play` (both default off, tested on a separate profile).
+
+| Item (docs/ROADMAP_1.0.md) | Where to look | First step | Verdict |
+|---|---|---|---|
+| Qualifying matches for MITB / Chamber, with chosen participants | card generator: `sub_82A71850`, day loop `sub_82A63708`, match templates MTDT (32 sub-blocks), `SetContender*` `sub_82A9C5D0` | decode MTDT/STYT fields from their readers (`82A98920`), then find where the MITB / Chamber field is filled | feasible in principle (WWE '12 analysis: code, not data); choosing participants = our own hook + a list |
+| More news | WWE.com LATEST NEWS; templates are strings (WWE '12: about 20 types) | find the 2K15 news string ids in `string.pac` and the code that posts them | new texts: easy through `mods`; new news types: code |
+| Custom PPVs / more major shows | show list, `ShowDefaultParameter`; stock rule: at least 1 PPV per month | test what SHOW EDIT already allows for PPVs | to check in game |
+| Starting month | `ResetUniverse` menu event, save init `sub_82A53978` | find the initial date written there | probably feasible |
+| Survivor Series 3-on-3 elimination main event | that PPV's match template (MTDT) | after MTDT is decoded | feasible if the match type exists in 2K15 |
+| 1 or 2 men's MITB, freer booking | PPV templates and the generator | after MTDT is decoded | feasible in principle |
+
+Order: (1) MTDT/STYT field decoding (offline, python in `work/univ2k15/`), (2) starting month, (3) qualifiers,
+(4) news.
