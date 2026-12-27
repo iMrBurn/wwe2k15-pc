@@ -1634,6 +1634,25 @@ Same candidate (`work/dev/i33m`), `i33_auto3.sh` (= `logo_loop3.sh 3`, two logo 
 - **Left to run on i33n:** 2 sessions on, 1 off (`i33_auto3.sh`), 1 on Xenos, and `i33_match2.sh` off for the fps in
   the ring. Not committed; the exes were rebuilt from HEAD.
 
+### 2026-12-27 (Rendu, 18:00 slot) #33: fixed on the native renderer (variant i33n committed)
+
+`port/src/render_wait_hook.cpp`, cvar `wwe2k15_d3d_ring_lock` (on by default): a helper call takes the title's own
+device lock, and the render thread lets waiting helpers through in batches. It replaces the old handshake.
+
+| Test (`i33_auto3.sh`, `i33_match2.sh`) | On | Off |
+|---|---|---|
+| Native, logos (rounds 1-2 count) | v2, v3, v4: no freeze | voff froze at round 2 (earlier today: roff1, soff) |
+| Xenos, logos | vx: no freeze | xoff: no freeze, so Xenos proves nothing either way |
+| Set-up key to entrance load | 17 s (v1) | 16 s (moff), 22 s (vmoff) |
+| 1v1 in the ring | 60.0 fps, worst gap 29.2 ms | 60.0 fps, worst gap 40.5 ms |
+
+- Waits per session: 0.4-0.9 s in total, 18.2 ms at worst; no call went on without the lock.
+- **Not tested:** the exact 0.6.1 exe side by side ("off" is this build with the hook off), few-core PCs, 6-man and
+  Chamber loading, a long stay in the championship editor. In a player's log, "without the device lock" means a
+  wait passed 100 ms and that call was not protected.
+- **Test tools (work/dev, not in Git):** `i33_auto3.sh`, `i33_match2.sh`, `loadtime.py`, `fgwatch.ps1` (which
+  program takes the foreground, and when). No focus was lost during a session in this slot.
+
 ## 2026-12-27 (Mods) custom music: built and tried in game (leaving the editor not re-tested yet)
 
 - `rexglue-sdk-xmp-music.patch` applied to the SDK; `build.ps1 -Sdk` built everything (both exes), launcher and
