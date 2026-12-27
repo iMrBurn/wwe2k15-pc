@@ -1424,3 +1424,15 @@ saves that differ by one logo. Do it on a copy of the save only.
   is a deep reverse-engineering job. Cheap version: the SDK mnk driver already accepts `LMB` / `RMB` / `MMB` as
   bind tokens, so a launcher checkbox can add LMB to A and RMB to B (keyboard mode). The wheel is not read by the
   driver (small SDK patch to scroll menus with it).
+
+### 2026-12-27 (Mods) attire entrances and Superstar Looks, offline study
+- `pac\ch\chNNN.pac` is XCTD-compressed (unpacked copies and `xdec.exe` in `C:\Dev\work_2k15_unpacked`); inside it is an
+  EPK8 of `EMD ` entries named like WWE '12: superstar 100 has `00010002` and `00010012` (attires 1 and 2, kind 2),
+  superstar 101 has `00010102`. So WWE '12's attire mod idea (`modmaker/attire_mod.h`: replace or add one
+  `000NNNAK` entry) applies to the data layout. Writing back needs an XCTD (or plain EPK8, to be tested) writer.
+- **Entrance per attire:** entrances are `evt\Entrance00-08.pac` (EPK8, `EVP2`/`EVZ `) and titantrons are chosen by
+  number; where the game reads a superstar's entrance number at match load is not found. Needs the game: watch the
+  Create-an-Entrance assignment in memory, then hook the read and switch it by the selected attire. No file-only way.
+- **Superstar Looks** (CAW parts on stock superstars): stock superstars are whole `EMD ` models, not CAW part lists, so
+  there is no in-game switch to turn on. Realistic route: the Mod Maker adds meshes/textures to an attire entry
+  (offline, needs the model writer). In-game Superstar Threads already covers recolouring.
