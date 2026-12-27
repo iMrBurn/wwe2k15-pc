@@ -1574,6 +1574,29 @@ shared build folder (about 17 min): do it only in a Perf slot and end with the b
   must freeze by round 2; loading and match fps against 0.6.1; then Xenos. The log line "D3D ring lock"
   gives the number of calls that waited, the worst wait and the calls that gave up.
 
+### 2026-12-27 (Rendu, night) #33: the title-lock candidate ran for the first time; promising, not proven
+
+`work/dev/i33m/render_wait_hook.cpp`, native renderer, windowed. Three short slots, each cut by a loss of focus.
+
+| Session | Fix | Loop | Rounds that ended on LOGO SCALING | Result |
+|---|---|---|---|---|
+| n1 | on | `logo_loop3` | 2 (then 4 rounds in other menus) | no freeze |
+| q1, q2 | on | `logo_loop6` | 3 each | no freeze |
+| qoff | **off** | `logo_loop6` | 3 | **no freeze either** |
+| roff1 | **off** | `logo_loop3` | froze at round 2 | bad packet, same data as before |
+| m1, n2, roff2 | - | - | stopped before a result | not counted |
+
+- **`logo_loop6.sh` is not a freeze test:** the unfixed game survives it, so q1 and q2 prove nothing about the freeze.
+  It checks the screen after every round, which adds a pause, and uses other key patterns from round 3; which of the
+  two matters is not known. Only `logo_loop3.sh` counts (rounds 1 and 2; it leaves the logo screen at round 3).
+- So the valid evidence is one session with the fix (no freeze) against one without (froze). Not enough to ship.
+- **Speed is good:** 58-60 fps in every 5 s window of start-up, menus and logos (the repaired handshake: 16-20).
+  About 600-1200 helper calls waited per session, 22 ms at worst, none gave up. One 3.3 fps window in n1
+  matches the game window being moved.
+- **Next:** `i33_auto3.sh <tag> [--wwe2k15_d3d_ring_lock=false]` (checks the screens up to the logos, then
+  `logo_loop3.sh 3`): two more sessions with the fix, one more without; then 1v1 fps against 0.6.1, then Xenos.
+  The candidate is not in the tree; the exes were rebuilt from HEAD.
+
 ## 2026-12-27 (Mods) custom music: built and tried in game (leaving the editor not re-tested yet)
 
 - `rexglue-sdk-xmp-music.patch` applied to the SDK; `build.ps1 -Sdk` built everything (both exes), launcher and
