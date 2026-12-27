@@ -1597,6 +1597,27 @@ shared build folder (about 17 min): do it only in a Perf slot and end with the b
   `logo_loop3.sh 3`): two more sessions with the fix, one more without; then 1v1 fps against 0.6.1, then Xenos.
   The candidate is not in the tree; the exes were rebuilt from HEAD.
 
+### 2026-12-27 (Rendu, 17:00 slot) #33: the title lock stops the freeze, but the match loads about 10 s slower
+
+Same candidate (`work/dev/i33m`), `i33_auto3.sh` (= `logo_loop3.sh 3`, two logo rounds that count) and `i33_match2.sh`.
+
+| Renderer | Fix on | Fix off |
+|---|---|---|
+| Native, logos | n1, s1, s2: 3 sessions, no freeze | roff1 froze at round 2, soff at round 1 |
+| Xenos, logos | x1: no freeze | xoff: no freeze either, so this says nothing about the fix on Xenos |
+| Native, 1v1 in the ring | 60.0 fps, worst gap 29.7 ms (mon2) | not measured in the same phase |
+
+- **Cost:** from the last key of the match set-up to the entrance load, about 25 s with the fix (mon, mon2) against
+  14 s without (moff). The other phases take the same time. "Off" here is the hook switched off, not the 0.6.1 exe.
+- **Likely cause (not measured directly):** in that phase of mon about 530 helper calls waited; at up to about 18 ms
+  each (one frame, the render thread lets one helper in per release) that is close to 10 s.
+- One wait of 99.6 ms in s2, before the logos: the limit is 100 ms, after which the helper goes on unprotected.
+  A slower PC may pass it; watch "without the lock" in the logs.
+- **Not committed.** Next candidate `work/dev/i33n/render_wait_hook.cpp` (compiles, NOT run): the render thread stays
+  out until the helpers pause for 0.5 ms (at most 5 ms per release), and the log gives the total time waited.
+- **To run on i33n:** `i33_match2.sh` on and off (loading time and fps), then `i33_auto3.sh` 3 sessions on, 1 off,
+  1 on Xenos. The freeze result above is for i33m and does not carry over.
+
 ## 2026-12-27 (Mods) custom music: built and tried in game (leaving the editor not re-tested yet)
 
 - `rexglue-sdk-xmp-music.patch` applied to the SDK; `build.ps1 -Sdk` built everything (both exes), launcher and
