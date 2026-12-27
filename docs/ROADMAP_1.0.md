@@ -43,6 +43,8 @@ be confirmed with the user).
 | Survivor Series 3-on-3 elimination as that PPV's main event | | Universe |
 | Women's Elimination Chamber, Royal Rumble, MITB | | Gameplay |
 | Freer Universe (for example 1 or 2 men's MITB) | | Universe |
+| Qualifying matches for MITB and Elimination Chamber, with a choice (or not) of the participants (added 2026-12-27) | | Universe |
+| More news in Universe mode (added 2026-12-27) | | Universe |
 
 Note: the game code is already recompiled to x64 and the native renderer replaces the GPU emulation. Removing
 the console layer entirely (guest memory, kernel services) is not a 1.0 goal.
