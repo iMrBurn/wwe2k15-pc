@@ -1408,3 +1408,19 @@ and the plane layout (Y/cR/cB pointers and pitches). Next step needs the game: a
 **100 logo slots (L).** The grid is 2 pages x 10. The slot count lives in the save data and in the menu; WWE '12 rated
 the same change risky (saves). Not studied further offline; next step is to find the slot array in memory with two
 saves that differ by one logo. Do it on a copy of the save only.
+
+## 2027 (Launcher): roadmap 1.0, items C, D (coded), A, B (studied)
+
+- C (10 slots, export / import) and D (Xbox 360 saves): `port/src/launcher/save_archive.h` and `saves_ui.inl`
+  (SAVES page). Slots are copies of the profile folder under `<user data>\slots\NN\`; export is a stored .zip of
+  `<XUID>\545408B6\...`; import goes to this PC's profile. An Xbox 360 save is an STFS package (title 545408B6,
+  content type 1): unpacked to `00000001\SaveData.dat\` with the runtime's 0x148-byte `.header`. Every replacement
+  backs up the current save first. NOT built or tested yet. Open question: whether 2K15 accepts a SaveData.Dat made
+  on another console / profile (needs a real Xbox 360 save from a player).
+- A (in-game graphics menu): already there, F10 or Back + Start (`settings_menu.h`): full screen, resolution,
+  anti-aliasing, vsync, entrances at 60 fps, FPS counter. Missing: anisotropic filtering (`bd_anisotropy` native,
+  `anisotropic_override` Xenos), GPU choice. The game's own menus would need reverse engineering of its option screens.
+- B (mouse in the game menus): the console UI has no pointer and no hit rectangles are known, so pointing at items
+  is a deep reverse-engineering job. Cheap version: the SDK mnk driver already accepts `LMB` / `RMB` / `MMB` as
+  bind tokens, so a launcher checkbox can add LMB to A and RMB to B (keyboard mode). The wheel is not read by the
+  driver (small SDK patch to scroll menus with it).
