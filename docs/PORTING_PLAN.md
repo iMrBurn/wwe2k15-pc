@@ -1384,3 +1384,27 @@ Note: ab3.sh forces its own `--game_data_root`; for an ISO run use a copy of it 
   (`sub_82BB0250`, `sub_82BB02B0`, `sub_82BA7EC0`), which the handshake does not cover.
 - Next run (`work/dev/i33i_probe_lock.diff`, not built): probe both orders with the call chain of
   each non-render close, then the same loop with `wwe2k15_d3d_upload_lock` on.
+
+## 2026-12-27 (Mods) 1.0 study, offline: custom music, titantron (K), logo slots (L)
+
+**Custom music (ready to build, not built, not tested).** The game has the same Xbox "user playlist" calls as WWE '12:
+enumerator `sub_82D15270` (XMP message 0x70025, open/close 0x70026/0x70027, 820-byte records; callers `sub_832549F0`,
+80 records, and `sub_829E95A0`, 25 records) and play `sub_82D14AF8` (0x7003B, caller `sub_829E9868`). So WWE '12's
+`rexglue-sdk-xmp-music.patch` is copied to `port/patches/` (only the record tag changed to "2K15"). `git apply --check`
+passes on the current SDK; the SDK checkout is NOT modified yet. To do with the build slot: apply, `build.ps1 -Sdk`,
+put mp3 files in `music\` next to the exe, pick USER PLAYLIST in Create an Entrance, check menu preview, entrance,
+victory scene and the game's own sound afterwards (`xmp_music_report_playing` stays false unless 2K15 needs it; WWE '12
+also needed `rexglue-sdk-audio-flow.patch` for a load freeze, not taken here until seen). Then: `music` folder in the
+package, one line in the READMEs, launcher page (Launcher chat).
+
+**Titantron from MP4 (K).** Titantrons are `movies\titantron\<ent|bel|cre|tag|uni>_NNNN_v_w.bk2`: Bink 2 (`KB2i`),
+320x320 (belts 880x720), 29.97 fps, no audio. A custom `.bk2` already works through `mods\`. Converting MP4 to Bink 2
+needs RAD's licensee encoder, so the only route is to decode the MP4 on the host and write its frames over Bink's
+output. Game-side player (object: +12 HBINK, +16 state, +32/+36 per-buffer info, +56 open flags, +64 path):
+open `sub_82771CF0` -> `sub_83538088`(path, flags); frame buffers `sub_827717F0` -> `sub_83534938`; close
+`sub_82771790` -> `sub_83538DA8`; service loop `sub_82772158` / `sub_82772200`. Not identified yet: the decode call
+and the plane layout (Y/cR/cB pointers and pitches). Next step needs the game: a log hook on open and frame buffers.
+
+**100 logo slots (L).** The grid is 2 pages x 10. The slot count lives in the save data and in the menu; WWE '12 rated
+the same change risky (saves). Not studied further offline; next step is to find the slot array in memory with two
+saves that differ by one logo. Do it on a copy of the save only.
