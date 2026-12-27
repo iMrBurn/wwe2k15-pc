@@ -1521,3 +1521,36 @@ shared build folder (about 17 min): do it only in a Perf slot and end with the b
 - 2K15 has screen classes `MatchCreator_Rules` (ctor `sub_82A0BAC8`, vtable 0x82057158) and `MatchCreator_WinCondition` (ctor `sub_82A0CC40`, vtable 0x820571E0), factory `sub_82A09030`. Not known yet: whether a menu reaches them, and where rows are allowed / greyed.
 - New `match_rules_probe.cpp` (cvar `wwe2k15_match_rules_probe`, default false): logs these two screens' objects at build and setup. Run: open every match options / rules screen for a few match types with the cvar on, then read the `[rules]` lines.
 - Both files pass `clang-cl -fsyntax-only` (no object written, build folder untouched).
+
+## 2026-12-27 (Rendu) #33: who closes the segment, a bug in our handshake, and two fixes that fail
+
+- **Closer named** (probe `work/dev/i33j_probe_chain_lock.diff`). Every close outside the render
+  thread during the logo screens is a helper call: `sub_82BA8358` -> fence wait `sub_82BB0180` ->
+  `sub_82BB1608` -> `sub_82BB1280`. Just before the freeze (run `i33i_run1.log`): "render thread starts
+  a constant upload (caller 82BABD0C) while the main thread closes a segment", the only overlap in
+  6.4 million calls.
+- **Bug in our handshake, there since 5a6babf (0.3.5).** `RenderWaitScope` counts nested waits in
+  but only the outermost one counts itself out. After the first nested wait (`sub_82BB0180` ->
+  `sub_82BB1608` -> `sub_82BB0180`) the depth never returns to zero and the render thread stays marked
+  as parked. From then on helpers run at any time: `wwe2k15_d3d_ring_lock` protects almost nothing.
+  "0 render park timeouts" in the logs was a symptom of this, not a good sign.
+- **Repairing the count makes loading slow** (16-20 fps, helpers go on alone after their 50 ms).
+  Tried with polling, and with a mutex + condition variable that also parks in the title's
+  WaitForSingleObjectEx (`sub_82263CA0`) (`work/dev/i33k_handshake_cv.diff`). Same result. Why the render
+  thread is not parked during those 50 ms is NOT understood; stack scans show it under
+  `sub_82B36298` (wait for the job threads) and one of those job threads is the waiting helper.
+- **Upload/close lock: does not fix it** (`work/dev/i33l_upload_lock_final.diff`: one lock around
+  `sub_82BB7F20` and `sub_82BB1280`). Without the probe, same exe, logo_loop3: lock on, two sessions,
+  frozen at round 2 both times, 0 lock timeouts; lock off, two sessions, frozen at round 2 both times.
+  Earlier runs with lock AND probe survived (48 and 58 helper closes in logo_loop3/4), most likely because
+  the probe changes the timing. So the constant upload is not the only write that must be excluded.
+- **Test traps found today:**
+  - logo_loop3 leaves the logo screens after about 6 rounds and still prints "ok" (it ended in the
+    name keyboard). Longer "no freeze" results obtained with it or its predecessors, the 20 rounds of
+    2026-11-09 included, may be overstated.
+  - `logo_loop5.sh` (stable menus) does not freeze without any fix either (40 rounds): not a test.
+  - Use `work/dev/i33_full.sh <tag> [args]`: one independent session, 6 rounds, screens to check. The
+    unfixed game froze by round 2 in every session of today that reached the logos.
+- **Next:** the whole ring must be exclusive, so the repaired handshake is the right direction. First
+  log the wait depth, the busy flag and the render thread's place whenever a helper gives up after
+  50 ms, to learn why it is not parked; then fix that and run `i33_full.sh`, probe off.
