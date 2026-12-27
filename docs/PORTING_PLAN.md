@@ -1348,3 +1348,16 @@ Build: `build.ps1 -Sdk` OK (needs the VS Installer dir in PATH, else vcvars cann
 - A: native 1v1 from a TU4 folder: `cache\a69b...vk.pcache` (4 MB) written in that folder; 60 fps in the match, no error. (The old code is not available to compare; a name that the ANSI page cannot encode is the case it could not handle.)
 - B: same folder, `--game_data_root=...\WWE2K15-test.iso` (7.6 GB, on SSD, log "Disc image: title update read from ..."): boots in 6.2 s to the first pacing line (same as the folder run, 6.2 s), 1v1 match reached at 60 fps. No speed claim: SSD only; the prefetch matters on a hard disk.
 Note: ab3.sh forces its own `--game_data_root`; for an ISO run use a copy of it without that argument (work/dev/ab3_iso.sh).
+
+### 2026-12-27 (Rendu) #33 segment-check run: the render thread closes a cut segment
+
+- Run of the segment-check probe (native, separate user_data_root, logo_loop3). At round 2 the
+  check found a segment whose last packet was cut, but the probe then crashed the game while
+  logging: its guest call-chain walk read past the top of the stack (guest 0x70530000, uncommitted).
+  Crash report and log: `work/dev/i33h_run1_crash.txt`, `work/dev/i33h_run1.log`.
+- Still a result: the faulting frame is the hook on `sub_82BB1280`, called from `sub_82BB1608`, on
+  thread F8000058 = the render thread. So the cut segment was closed by the render thread itself,
+  through the generic "make room" path. Not by the main thread, not by the D3D worker.
+- The probe is fixed (each guest read of the chain is checked with VirtualQuery first; diff
+  `work/dev/i33h_segment_check.diff`, not built). The next run should log the caller and the call
+  chain, i.e. which render-thread function leaves the write pointer in the middle of a packet.
