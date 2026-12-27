@@ -1618,6 +1618,22 @@ Same candidate (`work/dev/i33m`), `i33_auto3.sh` (= `logo_loop3.sh 3`, two logo 
 - **To run on i33n:** `i33_match2.sh` on and off (loading time and fps), then `i33_auto3.sh` 3 sessions on, 1 off,
   1 on Xenos. The freeze result above is for i33m and does not carry over.
 
+### 2026-12-27 (Rendu, 17:40 slot) #33: variant i33n loads at normal speed; freeze test only started
+
+`work/dev/i33n/render_wait_hook.cpp`, native renderer. Seconds from the last set-up key (`loadtime.py`):
+
+| Run | Entrance load | Ring load | Helper calls that waited |
+|---|---|---|---|
+| i33n on (v1) | 17 | 163 | 98, 0.9 s in total |
+| hook off (moff) | 16 | 164 | - |
+| i33m on (mon, mon2) | 29, 26 | 175, 172 | about 1000 |
+
+- 1v1 in the ring with i33n: 60.0 fps, worst gap 29.2 ms.
+- Logos with i33n: v2, two valid rounds, no freeze. **One session only.** The control without the fix was stopped by
+  a loss of focus at 17:56 (the Claude app was in front), so nothing after it ran.
+- **Left to run on i33n:** 2 sessions on, 1 off (`i33_auto3.sh`), 1 on Xenos, and `i33_match2.sh` off for the fps in
+  the ring. Not committed; the exes were rebuilt from HEAD.
+
 ## 2026-12-27 (Mods) custom music: built and tried in game (leaving the editor not re-tested yet)
 
 - `rexglue-sdk-xmp-music.patch` applied to the SDK; `build.ps1 -Sdk` built everything (both exes), launcher and
