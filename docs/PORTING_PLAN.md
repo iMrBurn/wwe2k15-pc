@@ -1554,3 +1554,22 @@ shared build folder (about 17 min): do it only in a Perf slot and end with the b
 - **Next:** the whole ring must be exclusive, so the repaired handshake is the right direction. First
   log the wait depth, the busy flag and the render thread's place whenever a helper gives up after
   50 ms, to learn why it is not parked; then fix that and run `i33_full.sh`, probe off.
+
+### 2026-12-27 (Rendu, evening) #33 offline: the title has its own device lock, and the logo code skips it
+
+- `sub_82AA22E8` = take the device: RtlEnterCriticalSection on [0x838D85D8]+176, then D3D thread ownership
+  (`sub_82BACB38`, device+11016). `sub_82AA2330` = release. The render loop `sub_82AB05D8` holds it while
+  drawing and releases it only around its wait for the job threads (`sub_82B36298`).
+- **Why the repaired handshake was slow** (open question of the entry above, from the same stack scans, read
+  correctly this time): the render thread was not in `sub_82B36298` but in the next call, blocked in
+  `sub_82AA22E8`. The helper's thread held the title's lock and waited for the render thread, which was
+  waiting for that lock, until the helper's 50 ms ran out.
+- **Why the logos freeze:** none of the 12 functions seen on the call chains of the logo helper calls takes that
+  lock (the chains are cut at 10 frames, so a caller further up is not excluded). Other loading code
+  does (`sub_8249B670`, `sub_8264F8B8`, about 40 callers).
+- **New candidate** (`work/dev/i33m/render_wait_hook.cpp`, passes a syntax check, NOT built or run): drop the
+  handshake; a helper call takes the title's critical section itself (recursive, bounded to 100 ms, logged),
+  and the render thread, when it releases the lock, lets a waiting helper in first (at most 5 ms).
+- Test: `i33_full.sh` with it on, 3 sessions of 6 rounds without a freeze; one session with it off, which
+  must freeze by round 2; loading and match fps against 0.6.1; then Xenos. The log line "D3D ring lock"
+  gives the number of calls that waited, the worst wait and the calls that gave up.
