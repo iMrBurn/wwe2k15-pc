@@ -1436,3 +1436,24 @@ saves that differ by one logo. Do it on a copy of the save only.
 - **Superstar Looks** (CAW parts on stock superstars): stock superstars are whole `EMD ` models, not CAW part lists, so
   there is no in-game switch to turn on. Realistic route: the Mod Maker adds meshes/textures to an attire entry
   (offline, needs the model writer). In-game Superstar Threads already covers recolouring.
+
+## 2026-12-27 (Showcase + Gameplay): offline study for 1.0 (nothing built or run)
+
+### Showcase: the dead-object command family (#39 #44 #45 #48)
+- The command list is written by ~80 "builder" functions, one per type. Type 43 = `sub_82AABFB8`, type 9 = `sub_82AABEF0`: both copy an 8-byte handle {x, object} given by the caller into cmd+16/+20. They have hundreds of callers, so the dead object cannot be named statically.
+- Render loop `sub_82AB05D8`: wakes worker threads (`sub_82B362F0`), runs the list of the previous frame (`sub_82AB0500`), then waits for the workers (`sub_82B36298`) and swaps buffers. A queued object must therefore outlive one frame.
+- Next step (code + one run, not done): hook the two builders and log the caller (lr) when the object or its vtable is already 0 at queue time. That says "queued dead" or "died after queuing" and names the subsystem.
+- Lead, unproven: the port keeps at 60 fps every scene the game drops to 30 (`wwe2k15_60fps`, default true). WWE '12 PC keeps its story cinematics (Road to WrestleMania, Create a Story) at the console's 30 because of a bug at 60 (its #63). Reporters can test by unticking "Entrances at 60 fps"; a Showcase run log would show whether cutscenes go through `sub_82AB1668`.
+- Jarrod's 2K14 changelog: no fix for dead objects in cutscenes. Its two related entries are already covered (job hand-off order) or are about its own decompressor.
+
+### Gameplay items: first-pass feasibility (from code structure and WWE '12 notes; no 2K15 function located yet unless said)
+| Item | Verdict | What it needs / risk |
+|---|---|---|
+| Match camera choice | feasible, not sized | 2K15 has the same "CameraAIDirectorThread" as WWE '12 (string 0x82001018); WWE '12 only studied it. Find the director, then add fixed angles. |
+| Free match rules / unrestricted | likely feasible | WWE '12 did it (`wwe12_mc_unlock`, per-match-type tables that grey rows out). Find the 2K15 tables. Rules needing an object the match does not load may crash: keep behind a launcher option. |
+| Same superstar twice | uncertain, medium | Lift the selection check; the risk is two copies sharing textures / names / save data. Needs an in-game probe. |
+| Royal Rumble arena select | likely feasible | Menu restriction to find; custom arenas to test (ring-side objects). |
+| Royal Rumble surprise entrants | uncertain, medium | Change the entrant list before the match; WWE '12 never coded it. |
+| Women's Chamber / Rumble / MITB | likely feasible, medium | Gender filter on match type / selection; ladder and pod animations with Divas must be seen in game. |
+| AI sliders | uncertain | Adding in-game rows is hard; exposing AI values in the F10 menu is easier once the values are found. |
+| Swap wrestler mid-match | hard | Never done in WWE '12 either (teams, camera, loading). Do last or drop. |
