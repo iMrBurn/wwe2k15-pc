@@ -1361,3 +1361,26 @@ Note: ab3.sh forces its own `--game_data_root`; for an ISO run use a copy of it 
 - The probe is fixed (each guest read of the chain is checked with VirtualQuery first; diff
   `work/dev/i33h_segment_check.diff`, not built). The next run should log the caller and the call
   chain, i.e. which render-thread function leaves the write pointer in the middle of a packet.
+
+### 2026-12-27 (Rendu, second run) #33: the segment trailer is overwritten by a constant upload
+
+- Second segment-check run (native, logo_loop3, log `work/dev/i33h_run2.log`): 55073 closes checked,
+  1 flagged. Closer: the render thread, chain 82BAE5D0 (`sub_82BADF20`, Swap) <- 82B1D2C8 <-
+  82AA2F4C <- 82AB0910 (render loop). **Swap is not the culprit**: that segment (B2B878C0) already
+  STARTED on the constants, so it is the segment after the damage.
+- **Correction of the entry above:** the first run's crash frame was most likely this same late
+  close. It does not show that the render thread made the cut, nor clear the main thread.
+- The damaged segments themselves passed the check. In 12CCDD80 (6208 dwords) the constant header
+  and 8 constants, with 3 padding dwords, fill exactly the last 12 dwords. 12 dwords is the size of
+  the trailer (fence writes) that `sub_82BB0B30` adds during `sub_82BB1280`. So the close was made
+  at a valid packet boundary, and a constant upload was then written from the same old
+  device+48 over the trailer. The fences are lost, hence the endless wait.
+- So two threads do overlap: one closes, another uploads. The 2026-12-19 probe reported 0 because
+  it only looked for an upload already running when a close began, not for one starting during it.
+  Dropping the upload/close lock on that basis was wrong; it was never tried.
+- Suspect, not proven: the main thread (13 closes on 12-19, uploads all on the render thread).
+  `sub_82BB0180` (fence wait) calls `sub_82BB1608` when the fence is the current one, with no check
+  of the device's owner thread (device+11016). It is also reached outside `sub_82BA8358`
+  (`sub_82BB0250`, `sub_82BB02B0`, `sub_82BA7EC0`), which the handshake does not cover.
+- Next run (`work/dev/i33i_probe_lock.diff`, not built): probe both orders with the call chain of
+  each non-render close, then the same loop with `wwe2k15_d3d_upload_lock` on.
