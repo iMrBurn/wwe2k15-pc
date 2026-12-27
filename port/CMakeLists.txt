@@ -8,6 +8,24 @@ project(wwe2k15 LANGUAGES CXX)
 set(CMAKE_CXX_STANDARD 23)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 
+# Profile-guided optimisation, opt-in (build.ps1 -Pgo). "generate": instrumented exes that write
+# pgo-<pid>.profraw in their working folder; "use": optimise with WWE2K15_PGO_PROFILE (a .profdata
+# merged from those files). The profile stays outside Git. Set before the targets are declared so
+# the recompiled game code (an object library) gets it too.
+set(WWE2K15_PGO "" CACHE STRING "Profile-guided optimisation: empty, generate or use")
+set(WWE2K15_PGO_PROFILE "" CACHE FILEPATH "Merged .profdata for WWE2K15_PGO=use")
+if(WWE2K15_PGO STREQUAL "generate")
+    add_compile_options("$<$<COMPILE_LANGUAGE:CXX>:/clang:-fprofile-generate>")
+    execute_process(COMMAND "${CMAKE_CXX_COMPILER}" /clang:--print-resource-dir
+        OUTPUT_VARIABLE WWE2K15_CLANG_RESOURCE_DIR OUTPUT_STRIP_TRAILING_WHITESPACE)
+    add_link_options("/LIBPATH:${WWE2K15_CLANG_RESOURCE_DIR}/lib/windows")
+elseif(WWE2K15_PGO STREQUAL "use")
+    if(NOT EXISTS "${WWE2K15_PGO_PROFILE}")
+        message(FATAL_ERROR "WWE2K15_PGO=use: profile not found: ${WWE2K15_PGO_PROFILE}")
+    endif()
+    add_compile_options("$<$<COMPILE_LANGUAGE:CXX>:/clang:-fprofile-use=${WWE2K15_PGO_PROFILE}>")
+endif()
+
 include(generated/rexglue.cmake)
 
 # SDL needs an explicit mapping for some DualSense HID revisions on Windows.
@@ -81,6 +99,13 @@ if(WWE2K15_NATIVE_RENDERER)
     rexglue_configure_target(wwe2k15_native GPU_PLUGINS xenos)
     if(MSVC)
         target_link_options(wwe2k15_native PRIVATE /DEBUG /OPT:REF /OPT:ICF)
+    endif()
+endif()
+
+if(WWE2K15_PGO STREQUAL "generate")
+    target_sources(wwe2k15 PRIVATE src/pgo_flush.cpp)
+    if(TARGET wwe2k15_native)
+        target_sources(wwe2k15_native PRIVATE src/pgo_flush.cpp)
     endif()
 endif()
 

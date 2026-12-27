@@ -8,7 +8,12 @@
 # except rexglue-sdk-xctd-compression-info.patch (see docs/PORTING_PLAN.md).
 param(
   [switch]$Sdk,
-  [string]$SdkDir = "C:\Dev\rexglue-sdk"
+  [string]$SdkDir = "C:\Dev\rexglue-sdk",
+  # Profile-guided optimisation: "generate" builds instrumented exes (play a few matches, they write
+  # pgo-<pid>.profraw beside where they run); "use" optimises with -PgoProfile (merge the files with
+  # llvm-profdata merge -o wwe2k15.profdata *.profraw). Each switch rebuilds everything.
+  [ValidateSet("", "generate", "use")][string]$Pgo = "",
+  [string]$PgoProfile = ""
 )
 $ErrorActionPreference = "Stop"
 $port = Split-Path -Parent $PSScriptRoot
@@ -46,7 +51,8 @@ try {
   # CMAKE_CXX_FLAGS_RELEASE empty and the exes are built without optimization (2-3x slower).
   cmake --preset win-amd64-release "-DCMAKE_PREFIX_PATH=$i" "-DSDL3_DIR=$i/cmake" `
     "-DCMAKE_C_FLAGS_RELEASE=/O2 /Ob2 /DNDEBUG" "-DCMAKE_CXX_FLAGS_RELEASE=/O2 /Ob2 /DNDEBUG" `
-    "-DWWE2K15_IMGUI_DIR:PATH=$(($SdkDir -replace '\\', '/'))/thirdparty/imgui"
+    "-DWWE2K15_IMGUI_DIR:PATH=$(($SdkDir -replace '\\', '/'))/thirdparty/imgui" `
+    "-DWWE2K15_PGO=$Pgo" "-DWWE2K15_PGO_PROFILE=$($PgoProfile -replace '\\', '/')"
   if ($LASTEXITCODE) { throw "configure failed" }
   cmake --build --preset win-amd64-release; if ($LASTEXITCODE) { throw "build failed" }
   # The game build does not re-copy SDK DLLs when only the SDK changed.

@@ -1457,3 +1457,25 @@ saves that differ by one logo. Do it on a copy of the save only.
 | Women's Chamber / Rumble / MITB | likely feasible, medium | Gender filter on match type / selection; ladder and pod animations with Divas must be seen in game. |
 | AI sliders | uncertain | Adding in-game rows is hard; exposing AI values in the F10 menu is easier once the values are found. |
 | Swap wrestler mid-match | hard | Never done in WWE '12 either (teams, camera, loading). Do last or drop. |
+
+## 2026-12-27 (Perf) Road to 1.0, point 1 (more native, less CPU) and F (skip intros, faster loading): candidates
+Offline only; nothing built or run. Ideas checked against Jarrod's 2K14 changelog (docs/release/CHANGELOG.md,
+github.com/Jarrodfeng/wwe2k14-recomp, BSD-3-Clause; credit it for any idea taken).
+
+| # | Candidate | Expected | Risk | How to measure |
+|---|---|---|---|---|
+| 1 | PGO (profile-guided build) of the exes: recompiled game code, renderer, plume. Never tried here | CPU time per frame down, no behaviour change; size of the gain unknown | Low (compiler only). Build time, profile must be remade after big code changes | ab3.sh, 2-core affinity: per-thread CPU and the [perf] "work" ms, same match, before/after; fatal4.sh |
+| 2 | Native CPU skinning loops (`sub_82477F80` family) and half-float pack `sub_82B0F440` (Jarrod v0.2.6: -40 % on that thread, v0.3.0) | 1-2 % of a core in 1v1, more with 6+ wrestlers | High: must be bit-identical | sampler.ps1 on the Chamber; memory compare against the recompiled function |
+| 3 | Render on a second core: let the game continue while the renderer records (Jarrod 0.5.4.1 / 0.5.4.2) | Up to a third of frame time on CPU-bound PCs | High: threading in our renderer (and #33 is still open) | "work" ms on 2 and 4 cores |
+| 4 | Skip the boot intro videos (F) | Tens of seconds per launch | Low to medium: the video player of the boot sequence is not identified yet (only `movies\wwe15logo_title.bk2` is a loose file) | Timeline from launch to "PRESS START": screenshots every 2 s plus an NtReadFile log |
+| 5 | Faster match loading (F) | Unknown: 2026-11-05 showed the load is paced by the game's frame-driven scheduler, not disk or CPU; no small hook found | Medium | [load] lines, PLAY-to-gameplay time |
+
+Not candidates: codegen register options (tried 2026-10-26, no gain / hang), constant upload byte-swap
+vectorising (2026-10-30, no gain), a removal of the console layer (not a 1.0 goal).
+
+Coded (not built): item 1, opt-in. `build.ps1 -Pgo generate` (instrumented exes; `pgo_flush.cpp` rewrites
+`pgo-<pid>.profraw` every 20 s in the working folder because a killed game never writes it), then
+`llvm-profdata merge -o work\pgo\wwe2k15.profdata <dir>\pgo-*.profraw`, then
+`build.ps1 -Pgo use -PgoProfile C:\Dev\wwe2k15-pc2\work\pgo\wwe2k15.profdata`. A plain `build.ps1` resets it.
+The profile stays out of Git; releases would need it on the build PC. Each switch is a full rebuild of the
+shared build folder (about 17 min): do it only in a Perf slot and end with the build the others expect.
