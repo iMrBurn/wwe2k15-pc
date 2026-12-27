@@ -1573,3 +1573,22 @@ shared build folder (about 17 min): do it only in a Perf slot and end with the b
 - Test: `i33_full.sh` with it on, 3 sessions of 6 rounds without a freeze; one session with it off, which
   must freeze by round 2; loading and match fps against 0.6.1; then Xenos. The log line "D3D ring lock"
   gives the number of calls that waited, the worst wait and the calls that gave up.
+
+## 2026-12-27 (Mods) custom music: built and tried in game (leaving the editor not re-tested yet)
+
+- `rexglue-sdk-xmp-music.patch` applied to the SDK; `build.ps1 -Sdk` built everything (both exes), launcher and
+  showcase work included, without any fix.
+- The game enumerated the `music\` folder ("XMP: 2 user playlist(s)") but its entrance music list (142 lines,
+  loaded from its data) has no line for the playlists, although the code handles music id 9998 as "user playlist".
+  `port/src/custom_music.cpp` adds USER PLAYLIST after NONE when a music screen opens and a playlist exists.
+- Seen working (Create an Entrance, Adrian Neville, one mp3 and one wav): USER PLAYLIST, the game's own message
+  (30155), the CUSTOM SOUNDTRACK screen with both files, preview and full entrance preview playing the mp3
+  (loudness levelled), USER PLAYLIST shown as the entrance music, entrance saved (test profile).
+- Freeze found: after accepting the entrance the game looped for ever in the list's destructor (`sub_82270840`
+  walks the count stored before a new[] array; the longer copy has none). Fixed by putting the game's array back
+  before the destructor runs. **Built, not re-tested** (the user took the PC back).
+- Still to test: accept an entrance and leave the editor, a match with that superstar (entrance, victory scene,
+  game sound afterwards, `rexglue-sdk-audio-flow.patch` from WWE '12 only if a load freeze shows), listening to
+  it (all runs were muted). Then package/README lines and a launcher page. Possible polish: the game's message
+  speaks of the Xbox Dashboard (string 30155, `text_hook.cpp`).
+- Note for tests: in the entrance editor the menus drop 150 ms key holds; use 250 ms.

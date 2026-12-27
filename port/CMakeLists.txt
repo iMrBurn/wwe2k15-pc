@@ -44,6 +44,7 @@ set(WWE2K15_SOURCES
     src/match_rules_probe.cpp
     src/job_dispatch_fix.cpp
     src/logo_import.cpp
+    src/custom_music.cpp
     src/quit_entry.cpp
     src/universe_free_shows.cpp
     src/shader_dump.cpp
@@ -76,6 +77,7 @@ if(WWE2K15_NATIVE_RENDERER)
         src/match_rules_probe.cpp
         src/job_dispatch_fix.cpp
         src/logo_import.cpp
+        src/custom_music.cpp
         src/quit_entry.cpp
         src/universe_free_shows.cpp
         res/wwe2k15.rc
