@@ -35,6 +35,7 @@
 #define WIN32_LEAN_AND_MEAN
 #define NOMINMAX
 #include <windows.h>
+#include <dxgi.h>
 #endif
 
 #include <imgui.h>
@@ -76,6 +77,33 @@ inline bool OptionMatches(const Option& o) {
   for (const auto& [name, value] : o.sets)
     if (Norm(rex::cvar::GetFlagByName(name)) != Norm(value)) return false;
   return true;
+}
+
+// Graphics cards for the native renderer, named as DXGI reports them (the names Vulkan uses, and what the
+// launcher stores). dxgi.dll is loaded on demand so the exe needs no extra import.
+inline std::vector<std::string> GpuNames() {
+  std::vector<std::string> names;
+#if defined(_WIN32)
+  HMODULE lib = LoadLibraryW(L"dxgi.dll");
+  if (!lib) return names;
+  auto create = reinterpret_cast<HRESULT(WINAPI*)(REFIID, void**)>(GetProcAddress(lib, "CreateDXGIFactory1"));
+  IDXGIFactory1* factory = nullptr;
+  if (create && SUCCEEDED(create(__uuidof(IDXGIFactory1), reinterpret_cast<void**>(&factory)))) {
+    IDXGIAdapter1* adapter = nullptr;
+    for (UINT i = 0; factory->EnumAdapters1(i, &adapter) == S_OK; ++i) {
+      DXGI_ADAPTER_DESC1 desc{};
+      adapter->GetDesc1(&desc);
+      adapter->Release();
+      if (desc.Flags & DXGI_ADAPTER_FLAG_SOFTWARE) continue;
+      const int n = WideCharToMultiByte(CP_UTF8, 0, desc.Description, -1, nullptr, 0, nullptr, nullptr);
+      std::string name(n > 0 ? size_t(n - 1) : 0, '\0');
+      if (n > 1) WideCharToMultiByte(CP_UTF8, 0, desc.Description, -1, name.data(), n, nullptr, nullptr);
+      if (!name.empty() && std::find(names.begin(), names.end(), name) == names.end()) names.push_back(name);
+    }
+    factory->Release();
+  }
+#endif
+  return names;
 }
 
 inline std::vector<Item> BuildItems() {
@@ -125,6 +153,34 @@ inline std::vector<Item> BuildItems() {
     it.ini_value = [](const Option& o) { return o.sets[0].second; };
     add(std::move(it));
   }
+  {
+    Item it;
+    it.label = "Texture filtering (anisotropic)";
+    it.ini_key = "anisotropic";  // the launcher stores its choice number: 0 off, 2..5 = 2x..16x
+    it.opts = {Option{"Off", {{"bd_anisotropy", "0"}}}, Option{"2x", {{"bd_anisotropy", "2"}}},
+               Option{"4x", {{"bd_anisotropy", "4"}}}, Option{"8x", {{"bd_anisotropy", "8"}}},
+               Option{"16x", {{"bd_anisotropy", "16"}}}};
+    it.ini_value = [](const Option& o) {
+      const std::string& v = o.sets[0].second;
+      return std::string(v == "2" ? "2" : v == "4" ? "3" : v == "8" ? "4" : v == "16" ? "5" : "0");
+    };
+    add(std::move(it));
+  }
+  // The card choice. Added by hand: the cvar is empty for "Automatic", which add() reads as missing.
+  if (const std::vector<std::string> gpus = GpuNames(); gpus.size() > 1) {
+    Item it;
+    it.label = "Graphics card";
+    it.restart = true;
+    it.ini_key = "gpu";
+    it.opts.push_back(Option{"Automatic", {{"svr_gpu_device", ""}}});
+    for (const std::string& g : gpus) it.opts.push_back(Option{g, {{"svr_gpu_device", g}}});
+    it.ini_value = [](const Option& o) { return o.sets[0].second; };
+    it.cur = -1;
+    for (size_t i = 0; i < it.opts.size(); ++i)
+      if (OptionMatches(it.opts[i])) { it.cur = int(i); break; }
+    it.orig = it.cur;
+    items.push_back(std::move(it));
+  }
 #else
   {
     Item it;
@@ -140,6 +196,17 @@ inline std::vector<Item> BuildItems() {
     add(std::move(it));
   }
   add(boolean("Vertical sync", "vulkan_allow_present_mode_immediate", true, true, false, "vsync"));
+  {
+    Item it;
+    it.label = "Texture filtering (anisotropic)";
+    it.restart = true;
+    it.ini_key = "anisotropic";
+    it.opts = {Option{"Off", {{"anisotropic_override", "0"}}}, Option{"2x", {{"anisotropic_override", "2"}}},
+               Option{"4x", {{"anisotropic_override", "3"}}}, Option{"8x", {{"anisotropic_override", "4"}}},
+               Option{"16x", {{"anisotropic_override", "5"}}}};
+    it.ini_value = [](const Option& o) { return o.sets[0].second; };
+    add(std::move(it));
+  }
   {
     Item it;
     it.label = "Anti-aliasing";
