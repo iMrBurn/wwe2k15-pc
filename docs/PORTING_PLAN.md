@@ -1479,3 +1479,38 @@ Coded (not built): item 1, opt-in. `build.ps1 -Pgo generate` (instrumented exes;
 `build.ps1 -Pgo use -PgoProfile C:\Dev\wwe2k15-pc2\work\pgo\wwe2k15.profdata`. A plain `build.ps1` resets it.
 The profile stays out of Git; releases would need it on the build PC. Each switch is a full rebuild of the
 shared build folder (about 17 min): do it only in a Perf slot and end with the build the others expect.
+
+## 2026-12-27 (Rendu) Roadmap H (21:9) and I (more than 60 fps): offline study, nothing built or tested
+
+### H. 21:9 (and true 16:10): feasible, native renderer only
+- 2K15 has the same camera design as WWE '12, where this is already shipped (`wwe12_widescreen.cpp`,
+  its `docs/format_16_10.md`; adapted there from Kaiko's SvR 2011 port, credit needed here too).
+- The 16:9 ratio is one constant in the whole image: `0x820263A0` (3FE38E39). The 4:3 one is
+  0x82003D14. Mode choice: 0x838DC7A8 + 4 (0 = 4:3, 1 = 16:9). Six functions read the 16:9 value:
+  - `sub_82AAE060`: camera projection (vertical FOV +512, near +500, far +504, perspective when
+    +480 = 0), the twin of '12's `sub_82824370`;
+  - `sub_827527C0`: volume built from the current camera's same fields, most likely culling;
+  - `sub_82757148`, `sub_827574B0`, `sub_82756B90`: most likely the shadow fit;
+  - `sub_826C6AC8`: role not identified.
+- 21:9 only needs a wider ratio there; 16:10 also needs the vertical FOV widened.
+- The larger part is on our side, to port from '12 (its commits 1ec0082 and a11e428): scene targets
+  with separate X/Y scales, HUD sprites kept in the middle 16:9 band, menus and videos kept 16:9 with
+  black bars, presentation in the scene's shape. The '12 notes list 21:9 with the HUD as not yet
+  confirmed, so it is a starting point, not a proven result.
+- To check in game: things popping at the sides, crowd and arena edges the 16:9 cameras never showed,
+  shadows at the sides, entrances, replays.
+
+### I. More than 60 fps: uncertain, experiment only
+- The logic runs once per drawn frame. SetFrameRate (`sub_82AB14C8`) only knows 25/30/50/60; any
+  other value is ignored. A 120 mode would have to write the timing struct (0x838DC7A8) itself:
+  +8 = 120, +60 = 0.5 (frame step, 1.0 at 60), +28/+32/+36/+64/+40 to match.
+- What reads it (static count, approximate): the step +60 in about 290 functions, the seconds per
+  frame +32 in 160, the integer fps +8 in 258. Code that follows them should keep its speed. Code
+  that counts whole frames without them would run twice as fast; how much there is, is unknown.
+  WWE '12's 30 fps mode already showed moves looking off with another step.
+- The emulated vblank must also follow (SDK `graphics_system.cpp`, 60 Hz timer), and the CPU does the
+  game logic twice as often.
+- Other way: keep the logic at 60 and draw interpolated frames in between. No speed risk, but it needs
+  every object's previous and current transforms from the renderer: a large job.
+- Proposed first step, about one PC slot: a hidden `wwe2k15_fps_test = 120` in a 1v1, timing the match
+  clock, a walk across the ring and one move against 60. If those three differ, stop there.
