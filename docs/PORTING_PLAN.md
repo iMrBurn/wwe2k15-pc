@@ -1833,3 +1833,22 @@ Offline, from the generated code (81,729 functions scanned; a light scan, so cou
   positions of camera and objects. No risk for speed or saves, but it needs matching draws across frames, skinned bones, camera cuts,
   particles and the HUD left alone, and it shows the game about one 60 fps frame (17 ms) later. A project of its own.
 - Recommendation: take I out of 1.0. 60 fps stays the ceiling.
+
+## 2026-12-29 (Perf) PGO slot procedure ready; native half-float pack coded (off); recompiler drops a sign
+**PGO, one slot (about 1 h 30), window in front:** `bash port/tools/dev/pgo_slot.sh base`, then `train`, `use`,
+`final` (`final` is mandatory: it restores the normal build; run it also after a failure). `base` and `use` print the
+[perf] lines and per-thread CPU of a 4-way on 2 cores. Separate profile, muted. Not run yet.
+
+**`wwe2k15_fast_half_pack` (default false):** `port/src/half_pack_hook.cpp` replaces `sub_82B0F440` natively.
+`tools/dev/half_pack_test.cpp` compares it with the recompiler's formula on all 2^32 inputs (run by `pgo_slot.sh
+base`). `pgo_slot.sh fast` measures it; the expected 1-2 % of a core is below the run-to-run noise. Syntax-checked
+only.
+
+**Finding (for Rendu / Main): the recompiled code loses a minus sign.** rexglue's `build_vpkd3d128`
+(src/codegen/builders/vector.cpp, FLOAT16 cases 3 and 5) writes the destination half and then reads the sign from the
+source register; when both are the same register, the first element's sign is gone. This image has 4 such
+instructions, in the packing helpers `sub_82B0F440` (2 values, 8 calls, CPU skinning UVs among them),
+`sub_82B0F470`, `sub_82B0F4B0`, `sub_82B0F500` (1 call each): a negative first value comes out positive, on both
+renderers. Found by reading the code; no visual bug has been tied to it. The half-pack cvar corrects
+`sub_82B0F440` only. The full fix is in the SDK code generator (read the source into a temporary before writing),
+then a code regeneration.

@@ -48,6 +48,7 @@ set(WWE2K15_SOURCES
     src/quit_entry.cpp
     src/universe_free_shows.cpp
     src/skip_intro.cpp
+    src/half_pack_hook.cpp
     src/shader_dump.cpp
 )
 
@@ -82,6 +83,7 @@ if(WWE2K15_NATIVE_RENDERER)
         src/quit_entry.cpp
         src/universe_free_shows.cpp
         src/skip_intro.cpp
+        src/half_pack_hook.cpp
         res/wwe2k15.rc
         res/utf8.manifest)
     wwe2k15_add_native_renderer(wwe2k15_native)
