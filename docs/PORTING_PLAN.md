@@ -1809,3 +1809,27 @@ SDK patch `rexglue-sdk-mnk-text-entry2-menu-mouse.patch` (after mnk-text-entry):
 only the mouse on (no keyboard keys then); each wheel notch is a 70 ms press. No pointer: nothing is aimed at.
 Not built or tested. To check: with a pad and the mouse both on player one; the click that gives the window focus
 may count as A.
+
+## 2026-12-29 (Rendu) I, more than 60 fps: study closed, NOT coded, the game's logic cannot step faster than 60
+
+Offline, from the generated code (81,729 functions scanned; a light scan, so counts are approximate). Nothing built or run.
+
+- **The blocker:** the timing struct's frame step (0x838DC7A8 +60) is 1.0 at 60 fps, 2.0 at 30, 1.2 at 50. About 35 functions
+  turn it into a whole number (`fctiwz`) before using it. Above 60 fps the step is below 1, so the whole number is 0, at 120 as
+  well as at 75 or 90. 24 of them were read: 17 plainly add it to, or take it from, a stored counter, for example:
+  - `sub_8256E2D0`: counter += step, then waits for it to reach 300;
+  - `sub_8256E7F0`: countdown -= step, acts when it reaches 0;
+  - also `sub_8239E4A8`, `sub_823E9E50`, `sub_825BB4C0`, `sub_826B0C60`, `sub_83366820`.
+  With a step of 0 these counters never move: waits that never end, so scenes or matches stuck, not just a wrong speed. Which
+  feature each one belongs to was not identified, nor was any of this seen in game.
+- 10 more functions do the same with the seconds per frame (+32); not read.
+- The rest of the old doubts still hold: code that counts frames without the struct (amount unknown), `SetFrameRate` knowing only
+  25/30/50/60, places that test the fps for 25 / 30 / 50 only, the 60 Hz emulated vblank, twice the CPU for the logic.
+- The earlier 30 fps test (2026-11-23), a rate the game knows, already crashed after the title screen.
+- **Why not patch them:** each function needs its own fraction carried from frame to frame, and the uncounted whole-frame code
+  would still have to be found and tested over every mode. No off-by-default switch either: a stuck Universe or career scene
+  can cost a player progress, and the `wwe2k15_fps_test` run proposed on 2026-12-27 would only show what is explained here.
+- **What could work, after 1.0:** logic at 60, extra pictures drawn in between by the native renderer from the previous and current
+  positions of camera and objects. No risk for speed or saves, but it needs matching draws across frames, skinned bones, camera cuts,
+  particles and the HUD left alone, and it shows the game about one 60 fps frame (17 ms) later. A project of its own.
+- Recommendation: take I out of 1.0. 60 fps stays the ceiling.
