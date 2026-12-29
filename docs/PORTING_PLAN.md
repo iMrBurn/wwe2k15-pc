@@ -1750,3 +1750,23 @@ Native renderer only: `wwe2k15.exe` (Xenos) does not change.
 **To test (needs the PC and a full build):** first with the option off (same picture and fps as before). Then on, with a 21:9 window:
 1v1 (things popping at the sides, arena and crowd edges, shadows, names over wrestlers), entrance, replay, pause menu, HUD,
 videos, back to the menus, creation editors, then 32:9 and 16:10, and fps against 16:9 (about 1.3x the pixels at 21:9).
+
+## 2026-12-29 (Showcase/Gameplay) Free match rules, same superstar twice, Rumble arena: coded, syntax-checked, NOT built or run
+
+All three are in `port/src/match_rules.cpp`, off by default.
+
+- `wwe2k15_free_match_rules`: Match Creator is in 2K15 (button on the match-up screen; refused when
+  `sub_82897FC8` says so, probably online / Universe). Its rules page (10 rows) and win condition page
+  (11 rows) grey rows from a per-row permission. The cvar opens the rows of `wwe2k15_free_rules_mask`
+  (0x28) and `wwe2k15_free_win_mask` (0x38). Row names are inferred from WWE '12 (same row counts).
+- `wwe2k15_same_superstar_twice`: "taken" = `sub_828957B8` finds another confirmed slot; answered -1
+  to the four character-select callers only.
+- `wwe2k15_rumble_arena_select`: `sub_82A02680` clears the match-up word +3824 (arena allowed) for
+  match category 5; the hook sets it again.
+
+To check in game (with `wwe2k15_match_rules_probe=true`): the Match Creator button opens the two pages;
+row names and permissions per match type; a match with each opened rule ends; the same superstar can be
+confirmed twice (the list may still show it greyed) and the match loads with both; a Royal Rumble opens
+the arena list and loads the chosen one.
+
+For the launcher: `features::kUnrestrictedMatchesCvar` can name `wwe2k15_free_match_rules` once tested.

@@ -1,4 +1,4 @@
-// wwe2k15 - free match rules and arena select in the Royal Rumble (1.0), both off by default
+// wwe2k15 - free match rules, same superstar twice, arena select in the Royal Rumble (1.0), all off by default
 //
 // Match Creator (opened from the match-up screen) keeps two option screens, MatchCreator_Rules
 // (10 rows) and MatchCreator_WinCondition (11 rows). Each holds its rows at this+48 / this+52, 28
@@ -21,6 +21,12 @@
 // wwe2k15_rumble_arena_select: the match-up screen allows "Arena" only when its word +3824 is set;
 // sub_82A02680 clears it for match category 5 (Royal Rumble). The hook sets it again.
 //
+// wwe2k15_same_superstar_twice: the character select asks sub_828957B8 which slot already has the
+// hovered superstar and refuses it when that slot has confirmed (sub_827C0660, sub_827C0990,
+// sub_827C6FE0, sub_827C85C0). For those four callers only, the answer becomes "no slot" (-1); the
+// other callers look up a slot for their own bookkeeping. The list may still draw the name greyed,
+// and two copies of one superstar in a match are untested (they would share model and name).
+//
 // wwe2k15_match_rules_probe: logs the rows of the two screens as the game reads them.
 #include "generated/default/wwe2k15_init.h"
 
@@ -40,6 +46,8 @@ REXCVAR_DEFINE_INT32(wwe2k15_free_rules_mask, 0x28, "WWE2K15",
 REXCVAR_DEFINE_INT32(wwe2k15_free_win_mask, 0x38, "WWE2K15",
                      "Rows of the Match Creator win condition page opened by wwe2k15_free_match_rules");
 REXCVAR_DEFINE_BOOL(wwe2k15_rumble_arena_select, false, "WWE2K15", "Royal Rumble: the arena can be chosen");
+REXCVAR_DEFINE_BOOL(wwe2k15_same_superstar_twice, false, "WWE2K15",
+                    "Character select: a superstar already taken can be picked again");
 REXCVAR_DEFINE_BOOL(wwe2k15_match_rules_probe, false, "WWE2K15",
                     "Log the rows of the match rules / win condition screens");
 
@@ -48,6 +56,8 @@ REX_EXTERN(__imp__sub_82A0C0F8);  // rules page: which rows can be selected
 REX_EXTERN(__imp__sub_82A0CF58);  // win condition page: grey state
 REX_EXTERN(__imp__sub_82A0D150);  // win condition page: selection
 REX_EXTERN(__imp__sub_82A02680);  // match-up screen: sets the arena select word
+
+REX_EXTERN(__imp__sub_828957B8);  // which match slot has this superstar, -1 if none
 
 namespace {
 
@@ -85,7 +95,22 @@ void Rows(uint8_t* base, const char* page, uint32_t rows, uint32_t count, uint32
   }
 }
 
+// Return addresses of the four "is it taken?" calls of the character select.
+constexpr uint32_t kTakenCalls[] = {0x827C070C, 0x827C0A44, 0x827C7094, 0x827C86E8};
+
 }  // namespace
+
+extern "C" REX_FUNC(sub_828957B8) {
+  if (REXCVAR_GET(wwe2k15_same_superstar_twice)) {
+    for (const uint32_t caller : kTakenCalls) {
+      if (static_cast<uint32_t>(ctx.lr) == caller) {
+        ctx.r3.s64 = -1;
+        return;
+      }
+    }
+  }
+  __imp__sub_828957B8(ctx, base);
+}
 
 #define ROWS_HOOK(function, page, first, count, mask)                                    \
   extern "C" REX_FUNC(function) {                                                        \
