@@ -1,4 +1,5 @@
-// wwe2k15 - free match rules, same superstar twice, arena select in the Royal Rumble (1.0), all off by default
+// wwe2k15 - free match rules, same superstar twice, women's matches, arena select in the Royal Rumble
+// (1.0), all off by default
 //
 // Match Creator (opened from the match-up screen) keeps two option screens, MatchCreator_Rules
 // (10 rows) and MatchCreator_WinCondition (11 rows). Each holds its rows at this+48 / this+52, 28
@@ -26,6 +27,14 @@
 // sub_827C6FE0, sub_827C85C0). For those four callers only, the answer becomes "no slot" (-1); the
 // other callers look up a slot for their own bookkeeping. The list may still draw the name greyed,
 // and two copies of one superstar in a match are untested (they would share model and name).
+// The pick is then validated by sub_82897570(match, slot) (2 = allowed, 1 = refused), which refuses a
+// superstar another slot holds (slot entries of 156 bytes; Royal Rumble: a picked list). When it
+// refuses, it is asked again with those copies hidden; the random fill keeps the game's answer.
+//
+// wwe2k15_womens_matches: the same function refuses women in the match types whose gender code says
+// so. Its sex lookup (sub_822C84F0, one call) is answered so that the first slot chooses: a woman
+// there makes a women's match (women accepted, men refused), a man leaves the game's rule. The Royal
+// Rumble builds its list of allowed entrants elsewhere: not covered.
 //
 // wwe2k15_match_rules_probe: logs the rows of the two screens as the game reads them.
 #include "generated/default/wwe2k15_init.h"
@@ -33,6 +42,7 @@
 #include <cstdint>
 #include <cstring>
 #include <string>
+#include <vector>
 
 #include <fmt/format.h>
 
@@ -48,6 +58,8 @@ REXCVAR_DEFINE_INT32(wwe2k15_free_win_mask, 0x38, "WWE2K15",
 REXCVAR_DEFINE_BOOL(wwe2k15_rumble_arena_select, false, "WWE2K15", "Royal Rumble: the arena can be chosen");
 REXCVAR_DEFINE_BOOL(wwe2k15_same_superstar_twice, false, "WWE2K15",
                     "Character select: a superstar already taken can be picked again");
+REXCVAR_DEFINE_BOOL(wwe2k15_womens_matches, false, "WWE2K15",
+                    "Match types closed to women accept them when the first superstar picked is a woman");
 REXCVAR_DEFINE_BOOL(wwe2k15_match_rules_probe, false, "WWE2K15",
                     "Log the rows of the match rules / win condition screens");
 
@@ -58,6 +70,8 @@ REX_EXTERN(__imp__sub_82A0D150);  // win condition page: selection
 REX_EXTERN(__imp__sub_82A02680);  // match-up screen: sets the arena select word
 
 REX_EXTERN(__imp__sub_828957B8);  // which match slot has this superstar, -1 if none
+REX_EXTERN(__imp__sub_82897570);  // may this slot keep its superstar (2 yes, 1 no, 0 no slot)
+REX_EXTERN(__imp__sub_822C84F0);  // a superstar's sex: 0 man, 1 woman, 2 unknown
 
 namespace {
 
@@ -97,6 +111,39 @@ void Rows(uint8_t* base, const char* page, uint32_t rows, uint32_t count, uint32
 
 // Return addresses of the four "is it taken?" calls of the character select.
 constexpr uint32_t kTakenCalls[] = {0x827C070C, 0x827C0A44, 0x827C7094, 0x827C86E8};
+// Return addresses of the random fill's calls of sub_82897570 (sub_827BF7D0, sub_827C0F60).
+constexpr uint32_t kRandomCalls[] = {0x827BFC18, 0x827BFCE0, 0x827BFD70, 0x827C1314};
+// Return address of sub_82897570's "is this a woman?" call of sub_822C84F0.
+constexpr uint32_t kWomanCheck = 0x82897894;
+
+constexpr uint32_t kRefused = 1, kNoSuperstar = 500;
+constexpr uint32_t kSlotSet = 11000, kSlotSetBytes = 1100, kSlots = 156, kSlotBytes = 156, kSlotCount = 6;
+constexpr uint32_t kRumbleList = 11216, kRumbleCount = 11936, kRumbleMax = 40;
+
+// Sets every other holder of the superstar in `slot` to "nobody" and returns what to put back.
+std::vector<uint32_t> HideCopies(uint8_t* base, uint32_t match, uint32_t slot) {
+  std::vector<uint32_t> hidden;
+  const uint32_t slots = match + Ld32(base, match + kSlotSet) * kSlotSetBytes + kSlots;
+  const uint32_t id = Ld32(base, slots + slot * kSlotBytes);
+  if (id >= kNoSuperstar) return hidden;
+  const auto hide = [&](uint32_t at) {
+    if (Ld32(base, at) != id) return;
+    hidden.push_back(at);
+    St32(base, at, kNoSuperstar);
+  };
+  for (uint32_t i = 0; i < kSlotCount; ++i)
+    if (i != slot) hide(slots + i * kSlotBytes);
+  const uint32_t picked = Ld32(base, match + kRumbleCount);
+  for (uint32_t i = 0; i < picked && i < kRumbleMax; ++i) hide(match + kRumbleList + i * 4);
+  return hidden;
+}
+
+uint32_t Sex(PPCContext& ctx, uint8_t* base, uint32_t superstar) {
+  PPCContext call = ctx;
+  call.r3.u64 = superstar;
+  __imp__sub_822C84F0(call, base);
+  return call.r3.u32;
+}
 
 }  // namespace
 
@@ -110,6 +157,41 @@ extern "C" REX_FUNC(sub_828957B8) {
     }
   }
   __imp__sub_828957B8(ctx, base);
+}
+
+extern "C" REX_FUNC(sub_82897570) {
+  const PPCContext before = ctx;
+  __imp__sub_82897570(ctx, base);
+  if (ctx.r3.u32 != kRefused || !REXCVAR_GET(wwe2k15_same_superstar_twice)) return;
+  for (const uint32_t caller : kRandomCalls)
+    if (static_cast<uint32_t>(before.lr) == caller) return;
+  const uint32_t match = before.r3.u32, slot = before.r4.u32;
+  if (match < 0x10000 || slot >= kSlotCount) return;
+  const std::vector<uint32_t> hidden = HideCopies(base, match, slot);
+  if (hidden.empty()) return;
+  const uint32_t id = Ld32(base, match + Ld32(base, match + kSlotSet) * kSlotSetBytes + kSlots + slot * kSlotBytes);
+  PPCContext again = before;
+  __imp__sub_82897570(again, base);
+  for (const uint32_t at : hidden) St32(base, at, id);
+  ctx.r3.u64 = again.r3.u64;
+}
+
+// At kWomanCheck (inside sub_82897570): r24 = the slot being checked, r28 = the first slot.
+extern "C" REX_FUNC(sub_822C84F0) {
+  if (static_cast<uint32_t>(ctx.lr) != kWomanCheck || !REXCVAR_GET(wwe2k15_womens_matches)) {
+    __imp__sub_822C84F0(ctx, base);
+    return;
+  }
+  const uint32_t slot = ctx.r24.u32, first_slot = ctx.r28.u32;
+  const uint32_t sex = Sex(ctx, base, ctx.r3.u32);
+  uint32_t answer = sex;
+  if (slot == 0) {
+    answer = 0;
+  } else {
+    const uint32_t first = Ld32(base, first_slot);
+    if (first < kNoSuperstar && Sex(ctx, base, first) == 1) answer = sex == 1 ? 0 : 1;
+  }
+  ctx.r3.u64 = answer;
 }
 
 #define ROWS_HOOK(function, page, first, count, mask)                                    \
