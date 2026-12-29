@@ -1902,3 +1902,18 @@ Not coded:
   the match loads), but the final entrant order has to be located on the running game first.
 - Swap a wrestler during a match: loading another superstar mid-match is not feasible (models and movesets
   are loaded with the match). Switching which wrestler the player controls may be: needs an in-game probe.
+
+## 2026-12-29 (Gameplay) Take control of another wrestler in the ring: coded, NOT built or run
+
+User's request (via Main): the player takes another wrestler already in the match. `port/src/take_control.cpp`,
+`wwe2k15_take_control` (off): F7, or BACK + right stick click (`wwe2k15_take_control_buttons`).
+The game has the code for tag partners: `sub_82573008(wrestler)` (every frame) swaps the pad to the next
+computer partner when pad action 38 is pressed. The hook runs it for any computer wrestler (type check
+`sub_822C3D98` and action `sub_82575768(pad, 38)` forced, teams `+1496` levelled for the call, then put back).
+To probe in game (`wwe2k15_take_control_probe`):
+1. Pad words (wrestler `+3112`, `+54` held, `+88` pressed) use XInput bits; BACK / stick click free in a match.
+2. Singles, then triple threat: the pad moves, the old wrestler is played by the computer, F7 again goes on.
+3. Camera, player marker, HUD, pause menu after the switch.
+4. Who wins / what Universe and Showcase record when the player moved to the other side.
+5. Referee, managers, ladder, cage, Chamber, Rumble (eliminated wrestlers); two human players.
+6. The game's own tag switch unchanged.

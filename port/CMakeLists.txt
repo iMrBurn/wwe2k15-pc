@@ -42,6 +42,7 @@ set(WWE2K15_SOURCES
     src/text_entry_kbd.cpp
     src/crash_guards.cpp
     src/match_rules.cpp
+    src/take_control.cpp
     src/job_dispatch_fix.cpp
     src/logo_import.cpp
     src/custom_music.cpp
@@ -77,6 +78,7 @@ if(WWE2K15_NATIVE_RENDERER)
         src/text_entry_kbd.cpp
         src/crash_guards.cpp
         src/match_rules.cpp
+        src/take_control.cpp
         src/job_dispatch_fix.cpp
         src/logo_import.cpp
         src/custom_music.cpp
