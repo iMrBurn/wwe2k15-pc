@@ -175,7 +175,7 @@ option(WWE2K15_MODMAKER "Also build the Mod Maker" OFF)
 if(WIN32 AND WWE2K15_MODMAKER)
     enable_language(C)
     # libmspack's LZX reader (LGPL 2.1), the SDK's copy: the game's archives are XCTD-compressed.
-    set(WWE2K15_MSPACK_DIR "${REXSDK_DIR}/thirdparty/libmspack/cabextract/mspack")
+    set(WWE2K15_MSPACK_DIR "${WWE2K15_IMGUI_DIR}/../libmspack/cabextract/mspack")
     add_executable(wwe2k15_modmaker WIN32
         src/modmaker/modmaker.cpp
         src/modmaker/svrfmt/archive.cpp
