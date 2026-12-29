@@ -157,6 +157,7 @@ class App {
 
   // ("--page N" on the command line, to open straight on a page: screenshots)
   void Open(int page) { page_ = Page(std::clamp(page, 0, int(Page::kHelp))); }
+  void OpenSet(int set) { screens_.Choose(set); }
 
   void Draw() {
     const ImVec2 o = ImGui::GetCursorScreenPos(), area = ImGui::GetContentRegionAvail();
@@ -896,6 +897,7 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR command, int) {
   {
     App app(hwnd);
     if (const wchar_t* page = wcsstr(command, L"--page ")) app.Open(_wtoi(page + 7));
+    if (const wchar_t* set = wcsstr(command, L"--set ")) app.OpenSet(_wtoi(set + 6));
     for (bool done = false; !done;) {
       MSG msg;
       while (PeekMessageW(&msg, nullptr, 0, 0, PM_REMOVE)) {

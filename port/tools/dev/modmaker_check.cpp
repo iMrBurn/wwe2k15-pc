@@ -320,6 +320,9 @@ void MediaCheck(const fs::path& game, const fs::path& work, int number) {
   report("show logo", media::SetNamed(game, mods, "pac/menu/MnLayHD.pac", "UMTX", "brandlogo_ECW",
                                       Test(300, 150, false), m.changes));
 
+  report("cage", media::SetNamed(game, mods, "pac/bg/bgEtc.pac", "CAGE", "cage_ami", Test(256, 256, false),
+                                 m.changes));
+
   const auto videos = media::Videos(game, number);
   std::printf("%zu videos\n", videos.size());
   if (Check(!videos.empty(), "a video")) {

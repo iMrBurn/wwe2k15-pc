@@ -105,7 +105,7 @@ lines). States: **done** (tried in game), **untested** (coded, not tried in game
 | 6 | Menu backgrounds (replace; random one per start) | untested | Game pictures page: main menu superstar (`MnLayHD` EM00), title, menus; random pick needs game code |
 | 7 | Look: pictures by purpose, save as PNG | untested | Game pictures page: loading screens (`LoadHD`), arena selection, show logos; PNG export; all language and SD copies |
 | 7 | Universe logos, match-up and arena pictures | untested | show logos (`UMTX`), match screens (`MatchHD` MB00-47), arenas (`MCAS`) |
-| 8 | Belts & weapons | missing | location in 2K15 to find (`bgEtc.pac`, `evt`) |
+| 8 | Belts & weapons | weapons untested, belts missing | Game pictures page: cages, ladders, chairs, weapons (`pac/bg/bgEtc.pac`); where the title belts are is still to find |
 | 9 | Check mods (mod doctor) | untested | My mods page: on / off / remove, unreadable, missing file, does not fit, overlap, hand-put file, video size, not built |
 | 10 | Help | untested | short; grows with each page |
 | 11 | Superstars: attire textures, materials, 3D view | missing | `ch\chNNN.pac` (XCTD); model format to read |

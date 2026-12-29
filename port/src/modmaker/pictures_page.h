@@ -21,14 +21,30 @@ inline constexpr PictureSet kPictureSets[] = {
     {"Choix de l'arène", "Arena selection", "pac/menu/MatchHD.pac", "MCAS", ""},
     {"Écrans de chargement", "Loading screens", "pac/menu/LoadHD.pac", "", ""},
     {"Écrans de match", "Match screens", "pac/menu/MatchHD.pac", "", ""},
+    {"Cages, échelles et chaises", "Cages, ladders and chairs", "pac/bg/bgEtc.pac", "", ""},
     {"Menus", "Menus", "pac/menu/MnLayHD.pac", "", ""},
 };
+
+// The entries of bgEtc.pac that are cages, ladders, chairs and weapons, by their codes.
+inline std::string EntryName(const std::string& code) {
+  static const std::pair<const char*, std::pair<const char*, const char*>> kNames[] = {
+      {"CAGE", {"Cage", "Cage"}},           {"CABU", {"Cage (CABU)", "Cage (CABU)"}},
+      {"CABA", {"Cage (CABA)", "Cage (CABA)"}}, {"CELL", {"Hell in a Cell", "Hell in a Cell"}},
+      {"LADM", {"Échelles (LADM)", "Ladders (LADM)"}}, {"LADW", {"Échelles (LADW)", "Ladders (LADW)"}},
+      {"CHAI", {"Chaises", "Chairs"}},      {"INFE", {"Inferno", "Inferno"}},
+      {"WPON", {"Armes", "Weapons"}},       {"WPBS", {"Armes (WPBS)", "Weapons (WPBS)"}}};
+  for (const auto& [c, name] : kNames)
+    if (code == c) return T(name.first, name.second);
+  return code;
+}
 
 class PicturesPage {
  public:
   PicturesPage(HWND hwnd, const Folders& folders, std::vector<mm::Change>& changes, std::string& status,
                svrfmt::Image& copied)
       : hwnd_(hwnd), folders_(folders), changes_(changes), status_(status), copied_(copied) {}
+
+  void Choose(int set) { set_ = std::clamp(set, 0, int(std::size(kPictureSets)) - 1); }  // ("--set N")
 
   void Forget() {
     pac_ = media::Pac();
@@ -54,7 +70,7 @@ class PicturesPage {
       ImGui::BeginChild("entries", ImVec2(180, 0), ImGuiChildFlags_Borders);
       for (size_t i = 0; i < entries_.size(); ++i) {
         ImGui::PushID(int(i));
-        if (ImGui::Selectable(entries_[i].second.c_str(), int(i) == entry_)) Pick(int(i));
+        if (ImGui::Selectable(EntryName(entries_[i].second).c_str(), int(i) == entry_)) Pick(int(i));
         ImGui::PopID();
       }
       ImGui::EndChild();
@@ -83,7 +99,9 @@ class PicturesPage {
     std::set<std::string> seen;
     auto& kids = pac_.archive->root.kids;
     for (size_t i = 0; i < kids.size(); ++i)
-      if ((!*set.entry || kids[i].name == set.entry) && seen.insert(kids[i].name).second)
+      if ((!*set.entry || kids[i].name == set.entry) &&
+          !(std::string_view(set.pac) == "pac/bg/bgEtc.pac" && std::isdigit(uint8_t(kids[i].name[0]))) &&
+          seen.insert(kids[i].name).second)
         entries_.push_back({i, kids[i].name});
     if (entries_.size() == 1) Pick(0);
   }
