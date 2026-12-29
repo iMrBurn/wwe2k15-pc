@@ -13,4 +13,7 @@ inline constexpr bool kMenuExtraGraphics = true;
 // (no such cvar in the game yet).
 inline constexpr const char* kUnrestrictedMatchesCvar = "";
 
+// Launcher, MODS page: the list of .svrmod mods (install, on / off, remove).
+inline constexpr bool kSvrModsPage = true;
+
 }  // namespace features

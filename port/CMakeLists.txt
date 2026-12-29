@@ -149,8 +149,20 @@ if(WIN32)
         res/wwe2k15.rc)
     target_include_directories(wwe2k15_launcher PRIVATE
         "${WWE2K15_IMGUI_DIR}" "${WWE2K15_IMGUI_DIR}/backends")
+    # The MODS page rebuilds the game's archives for .svrmod mods: the Mod Maker's archive code and
+    # libmspack's LZX reader (LGPL 2.1), from the SDK's thirdparty folder beside Dear ImGui.
+    enable_language(C)
+    set(WWE2K15_LAUNCHER_MSPACK "${WWE2K15_IMGUI_DIR}/../libmspack/cabextract/mspack")
+    target_sources(wwe2k15_launcher PRIVATE
+        src/modmaker/svrfmt/archive.cpp
+        src/modmaker/svrfmt/pac.cpp
+        src/modmaker/svrfmt/texture.cpp
+        src/modmaker/svrfmt/xcompress.cpp
+        "${WWE2K15_LAUNCHER_MSPACK}/lzxd.c")
+    target_include_directories(wwe2k15_launcher PRIVATE "${WWE2K15_LAUNCHER_MSPACK}")
+    target_compile_definitions(wwe2k15_launcher PRIVATE SVRFMT_INFLATE)
     find_package(SDL3 CONFIG REQUIRED)
-    target_link_libraries(wwe2k15_launcher PRIVATE SDL3::SDL3-static d3d11 dxgi d3dcompiler shell32 ole32 oleaut32 dwmapi winmm setupapi imm32 version cfgmgr32 winhttp)
+    target_link_libraries(wwe2k15_launcher PRIVATE SDL3::SDL3-static d3d11 dxgi d3dcompiler windowscodecs shell32 ole32 oleaut32 dwmapi winmm setupapi imm32 version cfgmgr32 winhttp)
     set_target_properties(wwe2k15_launcher PROPERTIES OUTPUT_NAME "WWE 2K15 Launcher")
     file(STRINGS "${CMAKE_CURRENT_SOURCE_DIR}/../VERSION" WWE2K15_VERSION LIMIT_COUNT 1)
     target_compile_definitions(wwe2k15_launcher PRIVATE WWE2K15_VERSION="${WWE2K15_VERSION}")

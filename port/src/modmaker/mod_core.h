@@ -36,11 +36,18 @@ namespace mm {
 namespace fs = std::filesystem;
 using svrfmt::Bytes;
 
+// (The project builds with /Zc:char8_t-: there is no std::u8string.)
 inline std::string U8(const fs::path& p) {
-  const std::u8string s = p.generic_u8string();
-  return std::string(s.begin(), s.end());
+  const std::wstring w = p.generic_wstring();
+  std::string s(size_t(WideCharToMultiByte(CP_UTF8, 0, w.data(), int(w.size()), nullptr, 0, nullptr, nullptr)), '\0');
+  WideCharToMultiByte(CP_UTF8, 0, w.data(), int(w.size()), s.data(), int(s.size()), nullptr, nullptr);
+  return s;
 }
-inline fs::path FromU8(const std::string& s) { return fs::path(std::u8string(s.begin(), s.end())); }
+inline fs::path FromU8(const std::string& s) {
+  std::wstring w(size_t(MultiByteToWideChar(CP_UTF8, 0, s.data(), int(s.size()), nullptr, 0)), L'\0');
+  MultiByteToWideChar(CP_UTF8, 0, s.data(), int(s.size()), w.data(), int(w.size()));
+  return fs::path(w);
+}
 
 inline bool ReadAll(const fs::path& p, Bytes& out) {
   std::ifstream f(p, std::ios::binary | std::ios::ate);

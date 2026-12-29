@@ -30,6 +30,7 @@
 #include "saves.h"
 #include "game_process.h"
 #include "save_archive.h"
+#include "mods.h"
 #include "../features.h"
 #include "stfs.h"
 #include "updater.h"
@@ -1982,6 +1983,8 @@ void DrawLogoImport(ImDrawList* d, ImVec2 o, ImVec2 area) {
              nullptr, w);
 }
 
+#include "mods_ui.inl"
+
 void DrawMods(ImDrawList* d, ImVec2 o, ImVec2 area) {
   static std::vector<std::string> files;
   static size_t total = 0;
@@ -1995,6 +1998,7 @@ void DrawMods(ImDrawList* d, ImVec2 o, ImVec2 area) {
       if (!e.is_regular_file(ec)) continue;
       const auto name = e.path().filename();
       if (name == L"LISEZMOI.txt" || name == L"README.txt") continue;
+      if (e.path().wstring().find(L"\\.svrmods\\") != std::wstring::npos) continue;  // the .svrmod list shows those
       ++total;
       if (files.size() < 10) files.push_back(Utf8(fs::relative(e.path(), mods, ec)));
     }
@@ -2002,6 +2006,7 @@ void DrawMods(ImDrawList* d, ImVec2 o, ImVec2 area) {
   }
   Panel(d, o, {o.x + area.x, o.y + area.y});
   SectionTitle(d, {o.x + 40, o.y + 26}, tr("MODS"), tr("Remplace des fichiers du jeu sans le modifier"));
+  if (features::kSvrModsPage && DrawSvrMods(d, o, area)) return;
   d->AddText(ui_font, 16, {o.x + 48, o.y + 106}, kWhite,
              tr("Place un fichier dans le dossier mods au même chemin que dans le jeu, par exemple\nmods\\pac\\menu\\menu.pac : il remplace l'original au prochain lancement."),
              nullptr, area.x - 96);
