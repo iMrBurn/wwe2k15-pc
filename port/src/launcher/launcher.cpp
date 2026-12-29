@@ -102,6 +102,7 @@ struct Options {
   bool local_data = false;    // game data (saves, DLC, cache) in user_data next to the launcher instead of %LOCALAPPDATA%
   bool logo_import = false;   // wwe2k15_logo_import: Create-a-Logo editor takes mods\\logos\\import.png
   bool mute = false;          // audio_mute
+  bool menu_mouse = false;    // mnk_menu_mouse: click = A / B, wheel = D-pad in the game
   bool unrestricted = false;  // features::kUnrestrictedMatchesCvar: match setups the game normally refuses
   bool profile_done = false;    // the Deck / small-PC profile was applied or refused for good
   bool profile_backup = false;  // b_* hold the settings from before the profile (undo button)
@@ -519,7 +520,7 @@ void SaveOptions() {
   out << "fullscreen=" << opt.fullscreen << "\nresolution=" << opt.resolution
       << "\nanisotropic=" << opt.anisotropic << "\nfsi=" << opt.fsi
       << "\nnative_default_migrated=1\nnative=" << opt.native << "\nnative_resolution=" << opt.native_resolution << "\ngpu=" << opt.gpu
-      << "\nlanguage=" << opt.language << "\nkeyboard=" << opt.keyboard << "\nazerty=" << opt.azerty << "\nseparate_player=" << opt.separate_player << "\ngpu_wait_yield=" << opt.cpu_yield << "\nshow_fps=" << opt.show_fps << "\nentrances_60fps=" << opt.fps60 << "\nlogo_import=" << opt.logo_import << "\nlocal_data=" << opt.local_data << "\nlowend_note_shown=" << opt.lowend_note_shown << "\nvsync=" << opt.vsync << "\nmonitor=" << opt.monitor << "\naa=" << opt.aa << "\nletterbox=" << opt.letterbox << "\nauto_backup=" << opt.auto_backup << "\nmods=" << opt.mods << "\nunrestricted=" << opt.unrestricted << "\nmute=" << opt.mute << "\nprofile_done=" << opt.profile_done << "\nprofile_backup=" << opt.profile_backup << "\nb_native=" << opt.b_native << "\nb_native_resolution=" << opt.b_native_res << "\nb_fullscreen=" << opt.b_fullscreen << "\nb_vsync=" << opt.b_vsync << "\nb_keyboard=" << opt.b_keyboard << "\n";
+      << "\nlanguage=" << opt.language << "\nkeyboard=" << opt.keyboard << "\nazerty=" << opt.azerty << "\nseparate_player=" << opt.separate_player << "\ngpu_wait_yield=" << opt.cpu_yield << "\nshow_fps=" << opt.show_fps << "\nentrances_60fps=" << opt.fps60 << "\nlogo_import=" << opt.logo_import << "\nlocal_data=" << opt.local_data << "\nlowend_note_shown=" << opt.lowend_note_shown << "\nvsync=" << opt.vsync << "\nmonitor=" << opt.monitor << "\naa=" << opt.aa << "\nletterbox=" << opt.letterbox << "\nauto_backup=" << opt.auto_backup << "\nmods=" << opt.mods << "\nunrestricted=" << opt.unrestricted << "\nmenu_mouse=" << opt.menu_mouse << "\nmute=" << opt.mute << "\nprofile_done=" << opt.profile_done << "\nprofile_backup=" << opt.profile_backup << "\nb_native=" << opt.b_native << "\nb_native_resolution=" << opt.b_native_res << "\nb_fullscreen=" << opt.b_fullscreen << "\nb_vsync=" << opt.b_vsync << "\nb_keyboard=" << opt.b_keyboard << "\n";
 }
 
 // ---- Key bindings remapped in the game (F4 > "Save to config") ----
@@ -623,6 +624,7 @@ void LoadOptions() {
     else if (k == "show_fps") opt.show_fps = v != 0;
     else if (k == "entrances_60fps") opt.fps60 = v != 0;
     else if (k == "mute") opt.mute = v != 0;
+    else if (k == "menu_mouse") opt.menu_mouse = v != 0;
     else if (k == "unrestricted") opt.unrestricted = v != 0;
     else if (k == "profile_done") opt.profile_done = v != 0;
     else if (k == "profile_backup") opt.profile_backup = v != 0;
@@ -715,6 +717,7 @@ std::wstring OptionArgs() {
            L" --wwe2k15_show_fps=" + b(opt.show_fps) +
            (opt.fps60 ? std::wstring() : std::wstring(L" --wwe2k15_60fps=false")) +
            (opt.mute ? std::wstring(L" --audio_mute=true") : std::wstring()) +
+           (features::kMenuMouse && opt.menu_mouse ? std::wstring(L" --mnk_menu_mouse=true") : std::wstring()) +
            UnrestrictedArg() +
            (opt.logo_import ? std::wstring(L" --wwe2k15_logo_import=true") : std::wstring()) +
            L" --window_width=" + std::to_wstring((opt.native_resolution ? std::max(opt.native_resolution, 720) : 1080) * 16 / 9) +
@@ -733,6 +736,7 @@ std::wstring OptionArgs() {
          L" --wwe2k15_show_fps=" + b(opt.show_fps) +
          (opt.fps60 ? std::wstring() : std::wstring(L" --wwe2k15_60fps=false")) +
            (opt.mute ? std::wstring(L" --audio_mute=true") : std::wstring()) +
+           (features::kMenuMouse && opt.menu_mouse ? std::wstring(L" --mnk_menu_mouse=true") : std::wstring()) +
            UnrestrictedArg() +
          (opt.logo_import ? std::wstring(L" --wwe2k15_logo_import=true") : std::wstring()) +
          L" --vulkan_allow_present_mode_immediate=" + b(!opt.vsync) +
@@ -1867,6 +1871,14 @@ void DrawControls(ImDrawList* d, ImVec2 o, ImVec2 area) {
   if (ImGui::Checkbox(tr("Jouer au clavier (manette virtuelle)"), &opt.keyboard)) SaveOptions();
   ImGui::SetCursorScreenPos({o.x + 48, o.y + 196});
   if (ImGui::Checkbox(tr("Clavier AZERTY (français)"), &opt.azerty)) SaveOptions();
+  // Works with a pad or the keyboard: it does not turn the keyboard pad on by itself.
+  if (features::kMenuMouse) {
+  ImGui::SetCursorScreenPos({o.x + area.x * 0.5f + 16, o.y + 232});
+  if (ImGui::Checkbox(tr("Souris dans les menus du jeu"), &opt.menu_mouse)) SaveOptions();
+  d->AddText(ui_font, 15, {o.x + area.x * 0.5f + 44, o.y + 264}, kMuted,
+             tr("Clic gauche = A, clic droit = B, molette = haut / bas. Pas de pointeur : on ne vise pas les boutons."),
+             nullptr, area.x * 0.5f - 80);
+  }
   // With a pad plugged in, the keyboard can be a second player instead of sharing player one.
   if (pad || opt.separate_player) {
     ImGui::SetCursorScreenPos({o.x + 48, o.y + 232});

@@ -17,4 +17,7 @@ inline constexpr const char* kUnrestrictedMatchesCvar = "";
 // Launcher, MODS page: the list of .svrmod mods (install, on / off, remove).
 inline constexpr bool kSvrModsPage = true;
 
+// Launcher, CONTROLS page: "mouse in the game menus" (SDK cvar mnk_menu_mouse).
+inline constexpr bool kMenuMouse = true;
+
 }  // namespace features

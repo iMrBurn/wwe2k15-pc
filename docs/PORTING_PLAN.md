@@ -1801,3 +1801,11 @@ leave. Now Enter = Start and Escape = B there whatever the binds: the key listen
 `mnk_text_entry` at each Enter / Escape press (new patch `rexglue-sdk-mnk-text-entry.patch`, applies after the
 modifier one; needs `build.ps1 -Sdk`). Hint on the launcher's CONTROLS page. To check in game: Enter confirms and
 Escape leaves the grid (Create a Team name, CAW name).
+
+## (Launcher) Mouse in the game menus, simple version (roadmap item B)
+
+Left click = A, right click = B, wheel = D-pad up / down, off by default (launcher CONTROLS page, `mnk_menu_mouse`).
+SDK patch `rexglue-sdk-mnk-text-entry2-menu-mouse.patch` (after mnk-text-entry): the mnk device also exists with
+only the mouse on (no keyboard keys then); each wheel notch is a 70 ms press. No pointer: nothing is aimed at.
+Not built or tested. To check: with a pad and the mouse both on player one; the click that gives the window focus
+may count as A.

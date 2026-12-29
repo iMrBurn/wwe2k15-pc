@@ -1,0 +1,145 @@
+diff --git a/include/rex/input/mnk/mnk_input_driver.h b/include/rex/input/mnk/mnk_input_driver.h
+index c8751b7..7e31973 100644
+--- a/include/rex/input/mnk/mnk_input_driver.h
++++ b/include/rex/input/mnk/mnk_input_driver.h
+@@ -15,6 +15,7 @@
+ #include <rex/ui/window_listener.h>
+ 
+ #include <atomic>
++#include <chrono>
+ #include <cstdint>
+ #include <mutex>
+ #include <queue>
+@@ -50,6 +51,7 @@ class MnkInputDriver final : public InputDriver,
+   void OnMouseDown(rex::ui::MouseEvent& e) override;
+   void OnMouseUp(rex::ui::MouseEvent& e) override;
+   void OnMouseMove(rex::ui::MouseEvent& e) override;
++  void OnMouseWheel(rex::ui::MouseEvent& e) override;
+ 
+   // WindowListener
+   void OnClosing(rex::ui::UIEvent& e) override;
+@@ -60,6 +62,8 @@ class MnkInputDriver final : public InputDriver,
+   bool IsEnabled() const;
+   void SetKeyState(uint16_t vk, bool down);
+   void EnqueueKeystroke(uint16_t vk_pad, bool down);
++  // Buttons the mouse holds under mnk_menu_mouse (state_mutex_ held).
++  uint16_t MenuMouseButtons();
+ 
+   // Called from the guest thread. The rest of the capture path stays on the UI
+   // thread, since every Window call in it reaches SDL.
+@@ -76,6 +80,12 @@ class MnkInputDriver final : public InputDriver,
+   std::mutex state_mutex_;
+   bool key_down_[256] = {};
+ 
++  // mnk_menu_mouse: wheel notches still to send (positive = up) and the press in progress. Under the lock.
++  int32_t wheel_detents_ = 0;
++  int32_t wheel_scroll_ = 0;  // wheel movement short of a whole notch (precision touchpads)
++  uint16_t wheel_button_ = 0;
++  std::chrono::steady_clock::time_point wheel_since_{};
++
+   // Mouse delta tracking. Fractional because relative motion arrives in
+   // fractions of a pixel, and truncating each event drops slow movement.
+   // Filled on the UI thread, drained on the guest thread, hence the lock.
+diff --git a/src/input/mnk/mnk_input_driver.cpp b/src/input/mnk/mnk_input_driver.cpp
+index c7ea14d..21583a0 100644
+--- a/src/input/mnk/mnk_input_driver.cpp
++++ b/src/input/mnk/mnk_input_driver.cpp
+@@ -29,6 +29,9 @@ REXCVAR_DEFINE_BOOL(mnk_mode, false, "Input", "Enable keyboard/mouse controller
+ REXCVAR_DEFINE_BOOL(mnk_text_entry, false, "Input",
+                     "Set by the app while one of its text screens takes the typing keys: Return is then Start "
+                     "and Escape is B, whatever the binds, so the screen can always be confirmed or left");
++REXCVAR_DEFINE_BOOL(mnk_menu_mouse, false, "Input",
++                    "Mouse in the game's menus: left click = A, right click = B, wheel = D-pad up / down. "
++                    "Works with or without mnk_mode");
+ REXCVAR_DEFINE_BOOL(mnk_mouse, false, "Input",
+                     "Use the mouse for the right stick. Off means the right stick comes "
+                     "from the keybind_rstick_* keys only");
+@@ -218,7 +221,29 @@ void MnkInputDriver::DetachFromWindow() {
+ }
+ 
+ bool MnkInputDriver::IsEnabled() const {
+-  return REXCVAR_GET(mnk_mode);
++  return REXCVAR_GET(mnk_mode) || REXCVAR_GET(mnk_menu_mouse);
++}
++
++uint16_t MnkInputDriver::MenuMouseButtons() {
++  uint16_t buttons = 0;
++  if (key_down_[static_cast<uint16_t>(rex::ui::VirtualKey::kLButton)])
++    buttons |= X_INPUT_GAMEPAD_A;
++  if (key_down_[static_cast<uint16_t>(rex::ui::VirtualKey::kRButton)])
++    buttons |= X_INPUT_GAMEPAD_B;
++  // The game reads the state once a frame: each notch is held long enough to be seen, then released, so
++  // that the next one counts as a new press.
++  constexpr auto kHold = std::chrono::milliseconds(70);
++  const auto now = std::chrono::steady_clock::now();
++  if (wheel_button_ && now - wheel_since_ >= 2 * kHold)
++    wheel_button_ = 0;
++  if (!wheel_button_ && wheel_detents_) {
++    wheel_button_ = wheel_detents_ > 0 ? X_INPUT_GAMEPAD_DPAD_UP : X_INPUT_GAMEPAD_DPAD_DOWN;
++    wheel_detents_ += wheel_detents_ > 0 ? -1 : 1;
++    wheel_since_ = now;
++  }
++  if (wheel_button_ && now - wheel_since_ < kHold)
++    buttons |= wheel_button_;
++  return buttons;
+ }
+ 
+ // Modifiers bound on their own somewhere ("Shift" on LT to run), and the "Shift+Up" style binds, of the
+@@ -338,6 +363,20 @@ X_RESULT MnkInputDriver::GetDeviceState(DeviceId id, X_INPUT_STATE* out_state) {
+ 
+   std::lock_guard lock(state_mutex_);
+ 
++  const uint16_t mouse_buttons = REXCVAR_GET(mnk_menu_mouse) ? MenuMouseButtons() : 0;
++  if (!REXCVAR_GET(mnk_mode)) {
++    // Menu mouse without the keyboard pad: the keys stay the game's and the player's.
++    mouse_dx_ = 0.0f;
++    mouse_dy_ = 0.0f;
++    packet_number_++;
++    if (out_state) {
++      std::memset(out_state, 0, sizeof(*out_state));
++      out_state->packet_number = packet_number_;
++      out_state->gamepad.buttons = mouse_buttons;
++    }
++    return X_ERROR_SUCCESS;
++  }
++
+   // A text screen swallows the typing keys, which can be every key a player bound: Return and Escape then
+   // confirm and go back, and do nothing else (their own binds are hidden while they are read below).
+   const bool text_entry = REXCVAR_GET(mnk_text_entry);
+@@ -452,6 +491,8 @@ X_RESULT MnkInputDriver::GetDeviceState(DeviceId id, X_INPUT_STATE* out_state) {
+     buttons |= X_INPUT_GAMEPAD_B;
+   }
+ 
++  buttons |= mouse_buttons;
++
+   auto clamp16 = [](int32_t v) -> int16_t {
+     return static_cast<int16_t>(std::clamp(v, (int32_t)INT16_MIN, (int32_t)INT16_MAX));
+   };
+@@ -643,6 +684,17 @@ void MnkInputDriver::OnMouseUp(rex::ui::MouseEvent& e) {
+   }
+ }
+ 
++void MnkInputDriver::OnMouseWheel(rex::ui::MouseEvent& e) {
++  if (!REXCVAR_GET(mnk_menu_mouse) || !has_focus_)
++    return;
++  std::lock_guard lock(state_mutex_);
++  constexpr int32_t kDetent = static_cast<int32_t>(rex::ui::MouseEvent::kScrollPerDetent);
++  wheel_scroll_ += e.scroll_y();
++  // A few notches at most are remembered: a spun wheel must not keep scrolling for seconds.
++  wheel_detents_ = std::clamp(wheel_detents_ + wheel_scroll_ / kDetent, -4, 4);
++  wheel_scroll_ %= kDetent;
++}
++
+ void MnkInputDriver::OnMouseMove(rex::ui::MouseEvent& e) {
+   if (!IsEnabled() || !has_focus_)
+     return;
+@@ -675,6 +727,9 @@ void MnkInputDriver::OnLostFocus(rex::ui::UISetupEvent&) {
+   {
+     std::lock_guard lock(state_mutex_);
+     std::memset(key_down_, 0, sizeof(key_down_));
++    wheel_detents_ = 0;
++    wheel_scroll_ = 0;
++    wheel_button_ = 0;
+     mouse_dx_ = 0.0f;
+     mouse_dy_ = 0.0f;
+   }
