@@ -93,14 +93,22 @@ inline Slot ReadSlot(const fs::path& user_data, int n) {
   return s;
 }
 
-// Copies every profile folder of `from` into `to` (created).
-inline bool CopyProfiles(const fs::path& from, const fs::path& to, std::string& error) {
+// Moves `fresh` to `target`; the folder that was there is only deleted once that worked.
+inline bool SwapFolder(const fs::path& fresh, const fs::path& target, std::string& error) {
   std::error_code ec;
-  fs::create_directories(to, ec);
-  for (const auto& p : ProfileFolders(from)) {
-    fs::copy(p, to / p.filename(), fs::copy_options::recursive | fs::copy_options::overwrite_existing, ec);
+  const fs::path old = target.wstring() + L".old";
+  fs::remove_all(old, ec);
+  if (fs::exists(target, ec)) {
+    fs::rename(target, old, ec);
     if (ec) { error = ec.message(); return false; }
   }
+  fs::rename(fresh, target, ec);
+  if (ec) {
+    error = ec.message();
+    fs::rename(old, target, ec);
+    return false;
+  }
+  fs::remove_all(old, ec);
   return true;
 }
 
@@ -114,24 +122,7 @@ inline bool SaveToSlot(const fs::path& user_data, int n, std::string& error) {
   std::string when = Timestamp();  // yyyy-mm-dd_hh-mm-ss
   when = when.substr(0, 10) + " " + when.substr(11, 2) + ":" + when.substr(14, 2);
   std::ofstream(tmp / L"slot.txt") << when << "\n";
-  fs::remove_all(dir, ec);
-  fs::rename(tmp, dir, ec);
-  if (ec) { error = ec.message(); return false; }
-  return true;
-}
-
-// Replaces the current save with the content of `from` (a slot or an import staging folder). The current
-// save is backed up first.
-inline bool ReplaceCurrent(const fs::path& user_data, const fs::path& from, std::string& error) {
-  if (!HasSaves(from)) { error = "empty"; return false; }
-  std::string ignored;
-  if (HasSaves(user_data) && !CreateBackup(user_data, ignored)) { error = ignored; return false; }
-  std::error_code ec;
-  for (const auto& p : ProfileFolders(user_data)) {
-    fs::remove_all(p, ec);
-    if (ec) { error = ec.message(); return false; }
-  }
-  return CopyProfiles(from, user_data, error);
+  return SwapFolder(tmp, dir, error);
 }
 
 inline bool LoadSlot(const fs::path& user_data, int n, std::string& error) {
@@ -195,7 +186,10 @@ inline bool ExportZip(const fs::path& from, const fs::path& zip, std::string& er
   out.insert(out.end(), dir.begin(), dir.end());
   Put32(out, 0x06054b50); Put16(out, 0); Put16(out, 0); Put16(out, count); Put16(out, count);
   Put32(out, uint32_t(dir.size())); Put32(out, cd); Put16(out, 0);
-  if (!WriteFile(zip, out)) { error = "write"; return false; }
+  const fs::path tmp = zip.wstring() + L".tmp";
+  if (!WriteFile(tmp, out)) { error = "write"; fs::remove(tmp, ec); return false; }
+  fs::rename(tmp, zip, ec);
+  if (ec) { error = ec.message(); fs::remove(tmp, ec); return false; }
   return true;
 }
 
@@ -252,7 +246,13 @@ inline bool ImportZip(const fs::path& user_data, const fs::path& zip, std::strin
     if (bytes.size() != usize || ZipCrc(bytes) != crc) { error = "format"; return false; }
     files.emplace_back(rel, std::move(bytes));
   }
-  if (files.empty()) { error = "nosave"; return false; }
+  // Headers alone would replace the save with nothing.
+  if (std::none_of(files.begin(), files.end(), [](const auto& f) {
+        return f.first.rfind("545408B6/00000001/", 0) == 0 && !f.second.empty();
+      })) {
+    error = "nosave";
+    return false;
+  }
   std::error_code ec;
   const fs::path stage = user_data / L"slots" / L"import.tmp";
   fs::remove_all(stage, ec);
@@ -295,9 +295,12 @@ inline bool ProbeXboxSave(const fs::path& file, XboxSave& out, bool* wrong_game 
   out.name.clear();
   for (const auto& e : pkg.entries)
     if (!e.directory && EqualsNoCase(e.name, "SaveData.dat")) out.name = "SaveData.dat";
+  // A name that is only dots would leave the save folder.
+  auto only_dots = [](const std::string& n) { return n.find_first_not_of(". ") == std::string::npos; };
   if (out.name.empty()) {
     for (const wchar_t c : file.filename().wstring()) out.name += (c < 0x80 && c >= 0x20) ? char(c) : '_';
     if (out.name.size() > 42) out.name.resize(42);
+    if (only_dots(out.name)) out.name = "SaveData.dat";
   }
   return true;
 }
@@ -337,38 +340,52 @@ inline std::vector<uint8_t> ContentHeader(const std::string& name) {
 }
 
 // Installs the packages found by FindXboxSaves. A package of the same name as an existing save replaces it,
-// other saves stay. The current save is backed up first.
+// other saves stay. Everything is unpacked aside first; the current save is backed up before anything moves.
 inline bool InstallXboxSaves(const fs::path& user_data, const std::vector<XboxSave>& list, std::string& error) {
   if (list.empty()) { error = "nosave"; return false; }
-  std::string ignored;
-  if (HasSaves(user_data) && !CreateBackup(user_data, ignored)) { error = ignored; return false; }
-  const fs::path title = CurrentProfile(user_data) / L"545408B6";
+  // A folder of console backups often holds several copies of the same save: the player must pick one.
+  for (size_t i = 0; i < list.size(); ++i)
+    for (size_t j = i + 1; j < list.size(); ++j)
+      if (list[i].name == list[j].name) { error = "several"; return false; }
+  RecoverSwap(user_data);
   std::error_code ec;
-  for (const XboxSave& s : list) {
-    const fs::path name = Utf8Path(s.name);
-    const fs::path dir = title / L"00000001" / name;
-    const fs::path tmp = user_data / L"slots" / L"xbox.tmp";
-    fs::remove_all(tmp, ec);
-    fs::create_directories(tmp, ec);
+  const fs::path stage = user_data / L"slots" / L"xbox.tmp";
+  fs::remove_all(stage, ec);
+  auto fail = [&](const std::string& why) {
+    error = why;
+    fs::remove_all(stage, ec);
+    return false;
+  };
+  for (size_t n = 0; n < list.size(); ++n) {
     stfs::Package pkg;
-    if (!pkg.Open(s.file)) { error = "read"; return false; }
+    if (!pkg.Open(list[n].file)) return fail("read");
+    const fs::path dir = stage / std::to_wstring(n);
+    fs::create_directories(dir, ec);
+    if (ec) return fail(ec.message());
+    size_t files = 0;
     for (size_t i = 0; i < pkg.entries.size(); ++i) {
       const std::string rel = pkg.PathOf(i);
-      if (rel.find("..") != std::string::npos || rel.find(':') != std::string::npos) { error = "format"; return false; }
-      const fs::path dst = tmp / Utf8Path(rel);
+      if (rel.empty() || rel.find("..") != std::string::npos || rel.find(':') != std::string::npos) return fail("format");
+      const fs::path dst = dir / Utf8Path(rel);
       if (pkg.entries[i].directory) { fs::create_directories(dst, ec); continue; }
       fs::create_directories(dst.parent_path(), ec);
-      if (!pkg.Extract(pkg.entries[i], dst)) { error = "read"; fs::remove_all(tmp, ec); return false; }
+      if (!pkg.Extract(pkg.entries[i], dst)) return fail("read");
+      ++files;
     }
-    fs::remove_all(dir, ec);
-    fs::create_directories(dir.parent_path(), ec);
-    fs::rename(tmp, dir, ec);
-    if (ec) { error = ec.message(); return false; }
-    if (!WriteFile(title / L"Headers" / L"00000001" / fs::path(name.wstring() + L".header"), ContentHeader(s.name))) {
-      error = "write";
-      return false;
-    }
+    if (!files) return fail("nosave");
   }
+  std::string why;
+  if (HasSaves(user_data) && !CreateBackup(user_data, why, true)) return fail(why);
+  const fs::path title = CurrentProfile(user_data) / L"545408B6";
+  for (size_t n = 0; n < list.size(); ++n) {
+    const fs::path name = Utf8Path(list[n].name);
+    const fs::path dir = title / L"00000001" / name;
+    fs::create_directories(dir.parent_path(), ec);
+    if (!SwapFolder(stage / std::to_wstring(n), dir, why)) return fail(why);
+    if (!WriteFile(title / L"Headers" / L"00000001" / fs::path(name.wstring() + L".header"), ContentHeader(list[n].name)))
+      return fail("write");
+  }
+  fs::remove_all(stage, ec);
   return true;
 }
 

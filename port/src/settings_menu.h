@@ -44,6 +44,8 @@
 #include <rex/logging/macros.h>
 #include <rex/ui/imgui_dialog.h>
 
+#include "features.h"
+
 inline std::atomic<bool> g_wwe2k15_menu_open{false};
 
 namespace wwe2k15_menu {
@@ -153,7 +155,7 @@ inline std::vector<Item> BuildItems() {
     it.ini_value = [](const Option& o) { return o.sets[0].second; };
     add(std::move(it));
   }
-  {
+  if (features::kMenuExtraGraphics) {
     Item it;
     it.label = "Texture filtering (anisotropic)";
     it.ini_key = "anisotropic";  // the launcher stores its choice number: 0 off, 2..5 = 2x..16x
@@ -167,7 +169,7 @@ inline std::vector<Item> BuildItems() {
     add(std::move(it));
   }
   // The card choice. Added by hand: the cvar is empty for "Automatic", which add() reads as missing.
-  if (const std::vector<std::string> gpus = GpuNames(); gpus.size() > 1) {
+  if (const std::vector<std::string> gpus = GpuNames(); features::kMenuExtraGraphics && gpus.size() > 1) {
     Item it;
     it.label = "Graphics card";
     it.restart = true;
@@ -196,7 +198,7 @@ inline std::vector<Item> BuildItems() {
     add(std::move(it));
   }
   add(boolean("Vertical sync", "vulkan_allow_present_mode_immediate", true, true, false, "vsync"));
-  {
+  if (features::kMenuExtraGraphics) {
     Item it;
     it.label = "Texture filtering (anisotropic)";
     it.restart = true;

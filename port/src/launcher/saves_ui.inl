@@ -27,6 +27,7 @@ const char* st(const char* fr) {
       {"Cette sauvegarde vient d'un autre jeu.", "This save belongs to another game.", "Dieser Spielstand gehört zu einem anderen Spiel.", "Esta partida es de otro juego.", "Questo salvataggio è di un altro gioco."},
       {"Ce fichier n'est pas une sauvegarde lisible.", "This file is not a readable save.", "Diese Datei ist kein lesbarer Spielstand.", "Este archivo no es una partida legible.", "Questo file non è un salvataggio leggibile."},
       {"Ferme le jeu avant de toucher aux sauvegardes.", "Close the game before touching the saves.", "Schließe das Spiel, bevor du Spielstände änderst.", "Cierra el juego antes de tocar las partidas.", "Chiudi il gioco prima di modificare i salvataggi."},
+      {"Plusieurs sauvegardes trouvées : choisis un seul fichier.", "Several saves found: pick a single file.", "Mehrere Spielstände gefunden: wähle eine einzelne Datei.", "Se encontraron varias partidas: elige un solo archivo.", "Trovati più salvataggi: scegli un solo file."},
       {"Fichiers .zip", ".zip files", ".zip-Dateien", "Archivos .zip", "File .zip"},
       {"Tous les fichiers", "All files", "Alle Dateien", "Todos los archivos", "Tutti i file"},
   };
@@ -89,10 +90,14 @@ void DrawSaves(ImDrawList* d, ImVec2 o, ImVec2 area) {
     refreshed_at = now;
   }
   if (now > confirm_until) confirm = 0;
-  const bool running = game_process && WaitForSingleObject(game_process, 0) == WAIT_TIMEOUT;
+  // Also a game started outside the launcher (shortcut, .bat): it writes the save too.
+  auto running_now = [] {
+    return (game_process && WaitForSingleObject(game_process, 0) == WAIT_TIMEOUT) || game::IsRunning();
+  };
   // Refuses while the game runs (it writes the save); the page rescans after any action.
   auto allowed = [&] {
     refreshed_at = -100;
+    const bool running = running_now();
     if (running) status = st("Ferme le jeu avant de toucher aux sauvegardes.");
     return !running;
   };
@@ -107,17 +112,19 @@ void DrawSaves(ImDrawList* d, ImVec2 o, ImVec2 area) {
   auto failure = [&](const std::string& err) {
     if (err == "empty") return std::string(tr("Rien à sauvegarder pour l'instant."));
     if (err == "nosave") return std::string(st("Aucune sauvegarde de WWE 2K15 trouvée à cet endroit."));
+    if (err == "several") return std::string(st("Plusieurs sauvegardes trouvées : choisis un seul fichier."));
     if (err == "format" || err == "read") return std::string(st("Ce fichier n'est pas une sauvegarde lisible."));
     return std::string(tr("Échec de la copie : ")) + err;
   };
 
   Panel(d, o, {o.x + area.x, o.y + area.y});
-  SectionTitle(d, {o.x + 40, o.y + 26}, tr("SAUVEGARDES"), st("Emplacements, export et import de tes parties"));
+  SectionTitle(d, {o.x + 40, o.y + 26}, tr("SAUVEGARDES"),
+               features::kSaveSlots ? st("Emplacements, export et import de tes parties") : tr("Copies de sécurité de tes parties"));
 
   // Left: the slots.
   const float x0 = o.x + 40;
-  d->AddText(ui_font, 17, {x0, o.y + 102}, kWhite, st("EMPLACEMENTS"));
-  for (int i = 0; i < saves::kSlots; ++i) {
+  if (features::kSaveSlots) d->AddText(ui_font, 17, {x0, o.y + 102}, kWhite, st("EMPLACEMENTS"));
+  for (int i = 0; features::kSaveSlots && i < saves::kSlots; ++i) {
     const int n = i + 1;
     const float y = o.y + 128 + 37.0f * i;
     const saves::Slot& s = slots[i];
@@ -157,7 +164,8 @@ void DrawSaves(ImDrawList* d, ImVec2 o, ImVec2 area) {
   }
 
   // Right: current save, import, backups.
-  const float x1 = o.x + std::max(690.0f, area.x * 0.58f);
+  const bool imports = features::kSaveSlots || features::kXbox360Import;
+  const float x1 = features::kSaveSlots ? o.x + std::max(690.0f, area.x * 0.58f) : x0;
   const float w = o.x + area.x - 32 - x1;
   const std::string cur = current_files
       ? std::string(st("Sauvegarde actuelle")) + " : " + FormatSize(current_bytes)
@@ -167,16 +175,17 @@ void DrawSaves(ImDrawList* d, ImVec2 o, ImVec2 area) {
   ImGui::SetCursorScreenPos({x1, o.y + 146});
   if (Tile("backup_now", tr("SAUVEGARDER MAINTENANT"), {w * 0.55f, 34}, false, true, 15)) {
     std::string err;
-    status = saves::CreateBackup(user_data, err) ? std::string(tr("Copie de sécurité créée.")) : failure(err);
+    if (allowed())
+      status = saves::CreateBackup(user_data, err) ? std::string(tr("Copie de sécurité créée.")) : failure(err);
     refreshed_at = -100;
   }
   ImGui::SetCursorScreenPos({x1 + w * 0.55f + 8, o.y + 146});
   if (Tile("saves_open", tr("OUVRIR LE DOSSIER"), {w * 0.45f - 8, 34}, false, false, 14)) OpenFolder(user_data);
 
-  d->AddText(ui_font, 17, {x1, o.y + 194}, kWhite, st("IMPORTER UNE SAUVEGARDE"));
+  if (imports) d->AddText(ui_font, 17, {x1, o.y + 194}, kWhite, st("IMPORTER UNE SAUVEGARDE"));
   const float bw = (w - 16) / 3;
   ImGui::SetCursorScreenPos({x1, o.y + 218});
-  if (Tile("imp_zip", st("FICHIER .ZIP"), {bw, 34}, false, false, 14) && allowed()) {
+  if (features::kSaveSlots && Tile("imp_zip", st("FICHIER .ZIP"), {bw, 34}, false, false, 14) && allowed()) {
     const fs::path zip = PickPath(false, false, L"");
     if (!zip.empty()) {
       std::string err;
@@ -184,7 +193,7 @@ void DrawSaves(ImDrawList* d, ImVec2 o, ImVec2 area) {
                                                      : failure(err);
     }
   }
-  for (int folder = 0; folder < 2; ++folder) {
+  for (int folder = 0; features::kXbox360Import && folder < 2; ++folder) {
     ImGui::SetCursorScreenPos({x1 + (bw + 8) * (folder + 1), o.y + 218});
     if (!Tile(folder ? "imp_dir" : "imp_file", folder ? st("DOSSIER XBOX 360") : st("FICHIER XBOX 360"), {bw, 34}, false, false,
               13) || !allowed())
@@ -213,7 +222,7 @@ void DrawSaves(ImDrawList* d, ImVec2 o, ImVec2 area) {
   for (size_t i = 0; i < backups.size() && i < 4; ++i) {
     const auto& b = backups[i];
     std::string when = b.name;  // yyyy-mm-dd_hh-mm-ss -> yyyy-mm-dd hh:mm:ss
-    if (when.size() == 19) { when[10] = ' '; when[13] = ':'; when[16] = ':'; }
+    if (when.size() >= 19) { when.resize(19); when[10] = ' '; when[13] = ':'; when[16] = ':'; }
     d->AddText(ui_font, 15, {x1, y + 7}, kWhite, when.c_str());
     ImGui::SetCursorScreenPos({x1 + w - 130, y});
     ImGui::PushID(static_cast<int>(i));

@@ -28,7 +28,9 @@
 #include "imgui_impl_win32.h"
 #include "i18n.h"
 #include "saves.h"
+#include "game_process.h"
 #include "save_archive.h"
+#include "../features.h"
 #include "stfs.h"
 #include "updater.h"
 
@@ -99,6 +101,7 @@ struct Options {
   bool local_data = false;    // game data (saves, DLC, cache) in user_data next to the launcher instead of %LOCALAPPDATA%
   bool logo_import = false;   // wwe2k15_logo_import: Create-a-Logo editor takes mods\\logos\\import.png
   bool mute = false;          // audio_mute
+  bool unrestricted = false;  // features::kUnrestrictedMatchesCvar: match setups the game normally refuses
   bool profile_done = false;    // the Deck / small-PC profile was applied or refused for good
   bool profile_backup = false;  // b_* hold the settings from before the profile (undo button)
   bool b_native = false, b_fullscreen = true, b_vsync = true, b_keyboard = false;
@@ -515,7 +518,7 @@ void SaveOptions() {
   out << "fullscreen=" << opt.fullscreen << "\nresolution=" << opt.resolution
       << "\nanisotropic=" << opt.anisotropic << "\nfsi=" << opt.fsi
       << "\nnative_default_migrated=1\nnative=" << opt.native << "\nnative_resolution=" << opt.native_resolution << "\ngpu=" << opt.gpu
-      << "\nlanguage=" << opt.language << "\nkeyboard=" << opt.keyboard << "\nazerty=" << opt.azerty << "\nseparate_player=" << opt.separate_player << "\ngpu_wait_yield=" << opt.cpu_yield << "\nshow_fps=" << opt.show_fps << "\nentrances_60fps=" << opt.fps60 << "\nlogo_import=" << opt.logo_import << "\nlocal_data=" << opt.local_data << "\nlowend_note_shown=" << opt.lowend_note_shown << "\nvsync=" << opt.vsync << "\nmonitor=" << opt.monitor << "\naa=" << opt.aa << "\nletterbox=" << opt.letterbox << "\nauto_backup=" << opt.auto_backup << "\nmods=" << opt.mods << "\nmute=" << opt.mute << "\nprofile_done=" << opt.profile_done << "\nprofile_backup=" << opt.profile_backup << "\nb_native=" << opt.b_native << "\nb_native_resolution=" << opt.b_native_res << "\nb_fullscreen=" << opt.b_fullscreen << "\nb_vsync=" << opt.b_vsync << "\nb_keyboard=" << opt.b_keyboard << "\n";
+      << "\nlanguage=" << opt.language << "\nkeyboard=" << opt.keyboard << "\nazerty=" << opt.azerty << "\nseparate_player=" << opt.separate_player << "\ngpu_wait_yield=" << opt.cpu_yield << "\nshow_fps=" << opt.show_fps << "\nentrances_60fps=" << opt.fps60 << "\nlogo_import=" << opt.logo_import << "\nlocal_data=" << opt.local_data << "\nlowend_note_shown=" << opt.lowend_note_shown << "\nvsync=" << opt.vsync << "\nmonitor=" << opt.monitor << "\naa=" << opt.aa << "\nletterbox=" << opt.letterbox << "\nauto_backup=" << opt.auto_backup << "\nmods=" << opt.mods << "\nunrestricted=" << opt.unrestricted << "\nmute=" << opt.mute << "\nprofile_done=" << opt.profile_done << "\nprofile_backup=" << opt.profile_backup << "\nb_native=" << opt.b_native << "\nb_native_resolution=" << opt.b_native_res << "\nb_fullscreen=" << opt.b_fullscreen << "\nb_vsync=" << opt.b_vsync << "\nb_keyboard=" << opt.b_keyboard << "\n";
 }
 
 // ---- Key bindings remapped in the game (F4 > "Save to config") ----
@@ -619,6 +622,7 @@ void LoadOptions() {
     else if (k == "show_fps") opt.show_fps = v != 0;
     else if (k == "entrances_60fps") opt.fps60 = v != 0;
     else if (k == "mute") opt.mute = v != 0;
+    else if (k == "unrestricted") opt.unrestricted = v != 0;
     else if (k == "profile_done") opt.profile_done = v != 0;
     else if (k == "profile_backup") opt.profile_backup = v != 0;
     else if (k == "b_native") opt.b_native = v != 0;
@@ -689,6 +693,12 @@ std::wstring KeybindArgs() {
   return args + separate;
 }
 
+// "--<cvar>=true" for the unrestricted match setups, only when the game has the cvar and the box is ticked.
+std::wstring UnrestrictedArg() {
+  if (!*features::kUnrestrictedMatchesCvar || !opt.unrestricted) return {};
+  return L" --" + Widen(features::kUnrestrictedMatchesCvar) + L"=true";
+}
+
 std::wstring OptionArgs() {
   auto b = [](bool v) { return std::wstring(v ? L"true" : L"false"); };
   if (UseNative()) {
@@ -704,6 +714,7 @@ std::wstring OptionArgs() {
            L" --wwe2k15_show_fps=" + b(opt.show_fps) +
            (opt.fps60 ? std::wstring() : std::wstring(L" --wwe2k15_60fps=false")) +
            (opt.mute ? std::wstring(L" --audio_mute=true") : std::wstring()) +
+           UnrestrictedArg() +
            (opt.logo_import ? std::wstring(L" --wwe2k15_logo_import=true") : std::wstring()) +
            L" --window_width=" + std::to_wstring((opt.native_resolution ? std::max(opt.native_resolution, 720) : 1080) * 16 / 9) +
            L" --window_height=" + std::to_wstring(opt.native_resolution ? std::max(opt.native_resolution, 720) : 1080) +
@@ -721,6 +732,7 @@ std::wstring OptionArgs() {
          L" --wwe2k15_show_fps=" + b(opt.show_fps) +
          (opt.fps60 ? std::wstring() : std::wstring(L" --wwe2k15_60fps=false")) +
            (opt.mute ? std::wstring(L" --audio_mute=true") : std::wstring()) +
+           UnrestrictedArg() +
          (opt.logo_import ? std::wstring(L" --wwe2k15_logo_import=true") : std::wstring()) +
          L" --vulkan_allow_present_mode_immediate=" + b(!opt.vsync) +
          L" --window_width=" + std::to_wstring(std::max(opt.resolution, 720) * 16 / 9) +
@@ -1262,6 +1274,13 @@ void DrawSettings(ImDrawList* d, ImVec2 o, ImVec2 area) {
     // Sound off for the game, and the way back from the Deck / small-PC profile.
     ImGui::SetCursorScreenPos({o.x + area.x * 0.5f + 16, o.y + 400});
     if (ImGui::Checkbox(tr("Couper le son du jeu"), &opt.mute)) SaveOptions();
+    if (*features::kUnrestrictedMatchesCvar) {
+      ImGui::SetCursorScreenPos({o.x + area.x * 0.5f + 16, o.y + 436});
+      if (ImGui::Checkbox(tr("Matchs sans restrictions (risque de plantage)"), &opt.unrestricted)) {
+        SaveOptions();
+        if (opt.unrestricted) status = tr("Attention : certaines combinaisons de match peuvent faire planter le jeu. Fais une copie de ta sauvegarde.");
+      }
+    }
   }
   if (opt.profile_backup) {
     const float ux = o.x + area.x * 0.5f + 16;

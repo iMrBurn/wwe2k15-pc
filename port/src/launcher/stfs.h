@@ -52,7 +52,8 @@ class Package {
 
   std::string PathOf(size_t index) const {
     std::string path = entries[index].name;
-    for (int16_t p = entries[index].parent; p >= 0 && size_t(p) < entries.size(); p = entries[p].parent)
+    int depth = 0;  // a damaged table could make two folders each other's parent
+    for (int16_t p = entries[index].parent; p >= 0 && size_t(p) < entries.size() && depth < 32; p = entries[p].parent, ++depth)
       path = entries[p].name + "/" + path;
     return path;
   }
