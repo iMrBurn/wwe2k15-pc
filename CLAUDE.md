@@ -16,9 +16,10 @@ Code, commits and docs in English.
 - GitHub: Claude commits and pushes itself from `C:\Dev\wwe2k15-pc2` (branch `tu4`; `main` gets
   merges from `tu4`). Tags `v<VERSION>` are pushed by Claude. End commit messages
   with the Co-Authored-By line given by the harness.
-- **GitHub is managed by Main alone** (user's decision, 2026-11-01), through the built-in browser, which is
-  signed in as iMrBurn (`gh` is not installed). Main reads new issues, replies (English, polite, ask for GPU/log/version),
-  closes fixed ones, creates releases (page, notes, zip). Never delete issues/comments, never touch repo settings,
+- **GitHub is managed by Main alone** (user's decision, 2026-11-01), with the GitHub CLI `gh`, not the browser
+  (user's decision, 2026-12-29). If `gh` is missing or not signed in (`gh auth status`), say so; the user signs in.
+  Main reads new issues and proposes replies (English, polite, ask for GPU/log/version); it publishes them, closes
+  fixed issues and creates releases (notes, zip) once the user says "go". Never delete issues/comments, never touch repo settings,
   access or visibility, never store or type credentials. Other chats do not post on GitHub: they tell Main.
   Discord messages stay with the user (Main drafts them).
 - Ask before any download. Never touch Windows security settings.
@@ -68,8 +69,8 @@ files, with `git add <paths>`, never `git add -A`; never overwrite another chat'
    launcher exe contains the new version string, `package.ps1`.
 2. `docs/releases/v<VERSION>.md` (English + French, SHA-256 line at the end).
 3. Commit, push `tu4`, merge into `main` (`--no-ff`), tag `v<VERSION>`, push `main` and the tag.
-4. The user creates the GitHub release from the tag, pastes the notes, attaches the zip with its
-   exact name, ticks "pre-release". The launcher updater (`port/src/launcher/updater.h`) only takes
+4. After the user's "go", Main creates the GitHub release from the tag with `gh release create` (notes file,
+   zip with its exact name, `--prerelease`). The launcher updater (`port/src/launcher/updater.h`) only takes
    a release with a `.zip` asset from this repo; an update keeps `game/`, `mods/`, `logs/` and the
    launcher settings, and replaces `wwe2k15.toml`.
 
