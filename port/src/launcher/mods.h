@@ -48,7 +48,15 @@ inline bool LoadMod(const fs::path& dir, mm::Mod& m, std::string& error) {
   return error.empty();
 }
 
+// Paths of the mods folder are compared without case (Windows): one spelling per file.
+inline std::string Lower(std::string s) {
+  for (char& c : s) c = char(tolower(static_cast<unsigned char>(c)));
+  return s;
+}
+
 inline std::vector<Info> List(const fs::path& mods) {
+  // A mod with a video is large: it is only unpacked again when its file changed (path -> size, time, info).
+  static std::map<std::wstring, std::pair<std::pair<uintmax_t, long long>, Info>> cache;
   std::vector<Info> out;
   std::error_code ec;
   for (fs::directory_iterator it(ModsOf(mods), ec), end; !ec && it != end; it.increment(ec)) {
@@ -57,6 +65,17 @@ inline std::vector<Info> List(const fs::path& mods) {
     info.dir = it->path();
     info.id = mm::U8(info.dir.filename());
     info.on = !fs::exists(info.dir / L"disabled", ec);
+    const fs::path file = info.dir / L"mod.svrmod";
+    const std::pair<uintmax_t, long long> stamp{fs::file_size(file, ec),
+                                                fs::last_write_time(file, ec).time_since_epoch().count()};
+    if (const auto known = cache.find(file.wstring()); !ec && known != cache.end() && known->second.first == stamp) {
+      const bool on = info.on;
+      info = known->second.second;
+      info.on = on;
+      out.push_back(std::move(info));
+      continue;
+    }
+    ec.clear();
     mm::Mod m;
     std::string why;
     if (LoadMod(info.dir, m, why)) {
@@ -68,6 +87,7 @@ inline std::vector<Info> List(const fs::path& mods) {
       info.name = info.id;
       info.broken = true;
     }
+    cache[file.wstring()] = {stamp, info};
     out.push_back(std::move(info));
   }
   std::sort(out.begin(), out.end(), [](const Info& a, const Info& b) { return a.id < b.id; });
@@ -131,7 +151,7 @@ inline std::map<std::string, Stamp> ReadDeployed(const fs::path& mods) {
   while (std::getline(in, line)) {
     const size_t a = line.find('\t'), b = a == std::string::npos ? a : line.find('\t', a + 1);
     if (b == std::string::npos) continue;
-    const std::string pac = line.substr(0, a);
+    const std::string pac = Lower(line.substr(0, a));
     if (!mm::SafePac(pac) && !mm::SafeFile(pac)) continue;  // only ever pac/... and movies/... below mods
     out[pac] = {std::strtoull(line.c_str() + a + 1, nullptr, 10), std::strtoll(line.c_str() + b + 1, nullptr, 10)};
   }
@@ -160,10 +180,11 @@ inline std::vector<Problem> Deploy(const fs::path& game, const fs::path& mods) {
       continue;
     }
     for (auto& f : m.files)
-      if (!whole.emplace(f.path, std::move(f.data)).second) problems.push_back({Problem::kOverlap, info.name, f.path});
+      if (!whole.emplace(Lower(f.path), std::move(f.data)).second) problems.push_back({Problem::kOverlap, info.name, f.path});
     std::map<std::string, std::vector<mm::Change>> by_pac;
     std::map<std::string, std::string> mine;
     for (auto& c : m.changes) {
+      c.pac = Lower(c.pac);
       const std::string key = c.pac + "|" + c.node, pic = "," + std::to_string(c.picture) + ",";
       const auto t = taken.find(key);
       if (t != taken.end() && (c.picture < 0 || t->second.find(",-1,") != std::string::npos ||
@@ -217,7 +238,8 @@ inline std::vector<Problem> Deploy(const fs::path& game, const fs::path& mods) {
       problems.push_back({Problem::kWrite, pac, {}});
       continue;
     }
-    now[pac] = stamp;
+    now[pac] = deployed[pac] = stamp;
+    WriteDeployed(mods, deployed);
   }
   for (const auto& [path, data] : whole) {
     const fs::path target = mods / mm::FromU8(path);
@@ -231,7 +253,8 @@ inline std::vector<Problem> Deploy(const fs::path& game, const fs::path& mods) {
       problems.push_back({Problem::kWrite, path, {}});
       continue;
     }
-    now[path] = stamp;
+    now[path] = deployed[path] = stamp;
+    WriteDeployed(mods, deployed);
   }
   // Take back the archives written before and not rebuilt now (only while they are still ours).
   for (const auto& [pac, old] : deployed) {
