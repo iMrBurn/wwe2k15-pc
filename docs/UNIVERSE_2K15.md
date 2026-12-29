@@ -149,3 +149,9 @@ Already there: stock UI allows "one Major show + minor shows"; free shows (no ti
 
 Order: (1) MTDT/STYT field decoding (offline, python in `work/univ2k15/`), (2) starting month, (3) qualifiers,
 (4) news.
+
+## 16. MTDT match templates: container and record layout decoded (2026-12-29, offline, `work/univ2k15/mtdt.py`)
+- 32 zlib streams, each a `WMT ` table: 8-byte header then records of **844 bytes** (508 on WWE '12). Every table size fits exactly.
+- Record start, six u32 (little-endian as stored): id (0x00070000 + n), 1, then what looks like match type (1, 2, 4, 8, 9, 11, 12, 14, 15, 16, 26, 27), a stipulation-like value (1, 4, 5, 9, 15, 18, 40), another (1, 4, 8, 13, 14) and a last one that follows the type (21 with 9, 24 with 12, 26 with 15, 23 with 14). **Meaning not confirmed in game.**
+- Tables 0-11 and 16-27 have 3 records each: probably the 12 monthly PPVs, twice (to verify which of the two sets is used when). Table 12 = 20 records, 13 = 12 (types 26 / 27), 14 = 5 (type 8, last = 15), 15 = 12 with id 0x0001000n, 28-31 = 3 records each.
+- Next: map the type numbers with `string.pac` match names or with an in-game card (read only), then the participant slots inside the 844 bytes. That gives Elimination Chamber / MITB / 3-on-3 templates.
