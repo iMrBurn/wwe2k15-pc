@@ -1,6 +1,8 @@
 // Offline check of the Mod Maker's archive code (src/modmaker) and of the launcher's .svrmod install against a
 // real game folder, which is only read. Everything written goes under <work>.
 //   modmaker_check <game> <work> [pac/... to check in depth]...
+//   modmaker_check <game> <work> --list pac/...      (a survey of one archive)
+//   modmaker_check <game> <work> --dump pac/... 3/0  (one entry's bytes, unpacked)
 // Build (from the repo's root, output anywhere outside it; <sdk> = the ReXGlue SDK's sources):
 //   clang-cl /std:c++20 /EHsc /O2 /MD /Zc:char8_t- /utf-8 /DSVRFMT_INFLATE /I <sdk>\thirdparty\libmspack\cabextract\mspack
 //     port\tools\dev\modmaker_check.cpp port\src\modmaker\svrfmt\{archive,pac,texture,xcompress}.cpp
@@ -266,6 +268,41 @@ int wmain(int argc, wchar_t** argv) {
     if (_wcsicmp(it->path().extension().c_str(), L".pac") == 0)
       pacs.push_back(mm::U8(fs::relative(it->path(), game, ec)));
   std::sort(pacs.begin(), pacs.end());
+
+  if (argc == 6 && !wcscmp(argv[3], L"--dump")) {  // one entry's unpacked bytes, into the work folder
+    Bytes file;
+    svrfmt::Archive a;
+    if (!mm::ReadAll(game / argv[4], file) || !svrfmt::ArchiveOpen(file, a, nullptr)) return 1;
+    const std::string node = mm::U8(fs::path(argv[5]));
+    const svrfmt::ArcNode* n = mm::Find(a, node);
+    std::string name = node;
+    std::replace(name.begin(), name.end(), '/', '_');
+    return n && mm::WriteAll(work / mm::FromU8(name + ".bin"), svrfmt::ArchiveData(*n)) ? 0 : 1;
+  }
+  if (argc == 5 && !wcscmp(argv[3], L"--list")) {  // a survey of one archive: entries and picture sizes
+    Bytes file;
+    svrfmt::Archive a;
+    if (!mm::ReadAll(game / argv[4], file) || !svrfmt::ArchiveOpen(file, a, nullptr)) return 1;
+    std::function<void(svrfmt::ArcNode&, const std::string&, int)> list = [&](svrfmt::ArcNode& n,
+                                                                              const std::string& path, int depth) {
+      const bool open = depth < 6 && (n.parsed || svrfmt::ArchiveExpand(n));
+      std::string what = open ? std::to_string(n.kids.size()) + " kids" : svrfmt::ArchiveKindOf(n);
+      auto size = [](const Bytes& d) {
+        svrfmt::DdsInfo i;
+        return svrfmt::DdsInfoOf(d, i) ? std::to_string(i.w) + "x" + std::to_string(i.h) : std::string("?");
+      };
+      if (!open && what == "DDS") what += " " + size(svrfmt::ArchiveData(n));
+      std::vector<svrfmt::BundleTexture> texs;
+      if (!open && what == "textures" && svrfmt::BundleRead(svrfmt::ArchiveData(n), texs))
+        for (const auto& t : texs) what += " " + t.name + ":" + size(t.data);
+      std::printf("%s\t%s\t%zu\t%s\n", path.c_str(), mm::Label(n).c_str(), n.stored.size(), what.c_str());
+      if (open)
+        for (size_t i = 0; i < n.kids.size(); ++i)
+          list(n.kids[i], path.empty() ? std::to_string(i) : path + "/" + std::to_string(i), depth + 1);
+    };
+    list(a.root, "", 0);
+    return 0;
+  }
 
   if (argc == 3) {
     // Every archive: opened, its stored form round-tripped.

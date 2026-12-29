@@ -70,3 +70,61 @@ images dans les fichiers du jeu), puis la liste des mods (activer, désactiver, 
 par usage (portraits, écrans de chargement), les fonds de menu et pancartes, les ceintures, les tenues en 3D, les
 arènes, les musiques ; en dernier les prises, les nouveaux catcheurs et l'import d'autres jeux. Pas possible pour
 l'instant : fabriquer une vidéo d'entrée à partir d'un MP4.
+
+## 1.0 target: parity with WWE '12's Mod Maker (user's decision, 2026-12-29)
+
+Reference: `C:\Dev\wwe12-pc-ref` at 7537e14 (`docs/mod_maker.md` section 4 and on, `port/src/modmaker`, about 46,000
+lines). States: **done** (tried in game), **untested** (coded, not tried in game), **missing**, **no** (not possible on
+2K15, with the reason). Pages in the order they will be coded.
+
+### 2K15 facts found for these pages (read from the game files, 2026-12-29)
+- One superstar number everywhere (John Cena = 139): names in `string.pac` entry `500x`, child 0, text `1000 + number`;
+  `movies\titantron\ent_NNNN_0_0.bk2` (320 x 320, Bink 2 `KB2i`; also `bel_`, `tag_`, `uni_`, `cre_`); crowd signs
+  `audience.pac` `AUDE/BORD`, child id `number x 100 + k` (64 x 64 DXT, list `no01`); portraits `menu\menuHD2.pac`
+  `SFAG` / `SFBG` / `SFCG` `/NNNN`, a 512 x 512 32-bit TGA (and the SD copy); grid icons `menuHD.pac` `MENU/SSFD`
+  (64 x 64 DDS, child id = number); roster records `ch\chEtc.pac` `CHAR/DAT` (little-endian, number at +4, 12
+  attributes at +0x25 to check), `CHAR/PRO` (moves).
+- Main menu `menu\MnLayHD.pac` (`MLYE/...`), loading screens `menu\LoadHD.pac` `LOAD/...`, arena pictures
+  `menu\MatchHD.pac` `MLYE/...`.
+
+### Checklist
+
+| # | WWE '12 page / feature | State | Notes for 2K15 |
+|---|---|---|---|
+| 0 | `.svrmod`, launcher install / on-off / remove, conflicts | untested | patch mods (changed entries); Launcher chat's MODS page |
+| 0 | Whole-file changes in a mod (videos) | missing | needed by Videos |
+| 0 | French / English | untested | |
+| 1 | Home + first steps | missing | |
+| 2 | Game files: browse, preview, export, replace | untested | archive code checked offline; `.iso` reading missing |
+| 3 | Media: portraits of the game's superstars | missing | TGA in compressed entries, must not grow |
+| 3 | Media: grid icon | missing | not in WWE '12 (its SSFD was never done) |
+| 3 | Media: entrance themes | missing | own songs work through the `music` folder; a per-superstar theme needs the Wwise `.pck` |
+| 4 | Entrance videos | missing | a `.bk2` file works today. MP4 / picture import: no Bink 2 encoder; **to try**: whether the game also plays Bink 1 (`BIKi`), for which WWE '12 has Kaiko's encoder |
+| 4 | Add a new video to Create an Entrance | missing | needs game code, like WWE '12's |
+| 5 | Crowd signs | missing | |
+| 6 | Menu backgrounds (replace; random one per start) | missing | entries of `MnLayHD.pac` to identify on screen (PC slot); random pick needs game code |
+| 7 | Look: pictures by purpose, save as PNG | missing | loading screens, arena pictures, logos |
+| 7 | Universe logos, match-up and arena pictures | missing | same mechanism as Look |
+| 8 | Belts & weapons | missing | location in 2K15 to find (`bgEtc.pac`, `evt`) |
+| 9 | Check mods (mod doctor) | missing | grows with each page |
+| 10 | Help | missing | |
+| 11 | Superstars: attire textures, materials, 3D view | missing | `ch\chNNN.pac` (XCTD); model format to read |
+| 11 | Threads parts, one more attire, entrance attire | missing | |
+| 12 | CAW: list pictures, export / import | missing | 2K15 save layout and checksums to study |
+| 13 | Arenas: retexture, ring colours | missing | `bg\bgNN.pac` (XCTD), must not grow |
+| 13 | Arenas: 3D view, 3D editor, add objects | missing | |
+| 13 | Arenas: new slots, VS screen, transition; ports | missing | needs game code and table study |
+| 14 | New superstar (roster slot, FBX, attributes, portraits) | missing | needs a study of 2K15's DLC packages (`dlc\`) and game code |
+| 15 | Moves & entrances: edit, play, preview, add, from other games | missing | motion formats to study; the largest block |
+| 16 | My game discs (other games, their DLC) | missing | needed by 13-15 |
+| 16 | Animations viewer, installed mods in 3D | missing | |
+
+Nothing is marked **no** yet. The one known block is encoding Bink 2 (row 4). Pages 11 to 16 are most of WWE '12's
+46,000 lines and were built over weeks with many in-game checks: they are not a single batch.
+
+### En français
+
+La liste ci-dessus reprend chaque page du Mod Maker de WWE '12. Les premières (fichiers du jeu, portraits, vidéos,
+pancartes, fonds, images, vérification, aide) se font assez vite. Les dernières (tenues en 3D, arènes, nouveaux
+catcheurs, prises et entrées) sont de très loin les plus grosses et demanderont beaucoup d'essais dans le jeu. Aucune
+n'est déclarée impossible ; seule la fabrication d'une vidéo à partir d'un MP4 est bloquée pour l'instant.
