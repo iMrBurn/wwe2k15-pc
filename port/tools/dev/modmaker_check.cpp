@@ -1,0 +1,311 @@
+// Offline check of the Mod Maker's archive code (src/modmaker) and of the launcher's .svrmod install against a
+// real game folder, which is only read. Everything written goes under <work>.
+//   modmaker_check <game> <work> [pac/... to check in depth]...
+// Build (from the repo's root, output anywhere outside it; <sdk> = the ReXGlue SDK's sources):
+//   clang-cl /std:c++20 /EHsc /O2 /MD /Zc:char8_t- /utf-8 /DSVRFMT_INFLATE /I <sdk>\thirdparty\libmspack\cabextract\mspack
+//     port\tools\dev\modmaker_check.cpp port\src\modmaker\svrfmt\{archive,pac,texture,xcompress}.cpp
+//     <sdk>\thirdparty\libmspack\cabextract\mspack\lzxd.c ole32.lib windowscodecs.lib
+#include "../../src/launcher/mods.h"
+#include "../../src/modmaker/mod_core.h"
+
+#include <cstdio>
+#include <functional>
+
+namespace fs = std::filesystem;
+using svrfmt::Bytes;
+
+int g_failed = 0;
+const fs::path* g_samples = nullptr;
+
+bool Check(bool ok, const std::string& what) {
+  if (!ok) {
+    ++g_failed;
+    std::printf("FAIL %s\n", what.c_str());
+  }
+  return ok;
+}
+
+struct Tally {
+  size_t nodes = 0, containers = 0, dds = 0, dds_ok = 0, bundles = 0, pictures = 0, bpe = 0, zlib = 0, broken = 0;
+  std::map<std::string, size_t> unread;  // texture formats not decoded
+  size_t game_zlib = 0, our_zlib = 0;    // bytes of the ZLIB entries: the game's and packed again by us
+};
+
+struct Picture {  // something the Mod Maker could replace
+  std::string node, label;
+  int index = -1;  // picture of a bundle; -1: the entry
+  Bytes dds;
+  bool bpe = false;
+};
+
+void Texture(const Bytes& dds, const std::string& node, const std::string& label, int index, bool bpe, Tally& t,
+             std::vector<Picture>* out) {
+  ++t.dds;
+  svrfmt::Image img;
+  svrfmt::DdsInfo info;
+  if (svrfmt::DdsInfoOf(dds, info) && svrfmt::DdsDecode(dds, img) && img.w == info.w && img.h == info.h) {
+    ++t.dds_ok;
+    if (out && info.w >= 16 && info.h >= 16 && info.format != svrfmt::DxtFormat::kUnknown)
+      out->push_back({node, label, index, dds, bpe});
+  } else {
+    char text[64];
+    const char* cc = dds.size() >= 128 ? reinterpret_cast<const char*>(&dds[84]) : "????";
+    std::snprintf(text, sizeof(text), "%.4s %ux%u", cc[0] ? cc : "raw", dds.size() >= 128 ? svrfmt::Le32(&dds[16]) : 0,
+                  dds.size() >= 128 ? svrfmt::Le32(&dds[12]) : 0);
+    ++t.unread[text];
+  }
+}
+
+void Walk(svrfmt::ArcNode& n, const std::string& path, int depth, Tally& t, std::vector<Picture>* out) {
+  ++t.nodes;
+  if (n.wrap == svrfmt::ArcWrap::Bpe) ++t.bpe;
+  if (n.wrap == svrfmt::ArcWrap::Zlib) {
+    ++t.zlib;
+    const Bytes raw = svrfmt::ArchiveData(n), ours = zlib_like::Encode(raw);
+    Check(!raw.empty() && svrfmt::Unpack(ours) == raw, "our ZLIB entry unpacks to the same bytes (" + path + ")");
+    t.game_zlib += n.stored.size();
+    t.our_zlib += ours.size();
+    if (g_samples && ours.size() > 16) {  // for a check with another zlib
+      mm::WriteAll(*g_samples / (std::to_string(t.zlib) + ".zlib"), Bytes(ours.begin() + 16, ours.end()));
+      mm::WriteAll(*g_samples / (std::to_string(t.zlib) + ".raw"), raw);
+      if (t.zlib >= 40) g_samples = nullptr;
+    }
+  }
+  if (depth < 6 && (n.parsed || svrfmt::ArchiveExpand(n))) {
+    ++t.containers;
+    for (size_t i = 0; i < n.kids.size(); ++i)
+      Walk(n.kids[i], path.empty() ? std::to_string(i) : path + "/" + std::to_string(i), depth + 1, t, out);
+    return;
+  }
+  const std::string kind = svrfmt::ArchiveKindOf(n);
+  if (kind != "DDS" && kind != "textures") return;
+  const Bytes raw = svrfmt::ArchiveData(n);
+  const bool bpe = svrfmt::IsBpe(n.stored);
+  if (kind == "DDS") {
+    Texture(raw, path, mm::Label(n), -1, bpe, t, out);
+    return;
+  }
+  ++t.bundles;
+  std::vector<svrfmt::BundleTexture> texs;
+  if (!svrfmt::BundleRead(raw, texs)) {
+    ++t.broken;
+    return;
+  }
+  for (size_t i = 0; i < texs.size(); ++i) {
+    ++t.pictures;
+    Texture(texs[i].data, path, mm::Label(n), int(i), bpe, t, out);
+  }
+}
+
+// The picture turned upside down, as a PNG-less "author's file": a DDS re-encoded from the changed image.
+bool Changed(const Picture& p, const fs::path& work, Bytes& out) {
+  svrfmt::Image img;
+  if (!svrfmt::DdsDecode(p.dds, img)) return false;
+  svrfmt::Image flipped = img;
+  for (int y = 0; y < img.h; ++y)
+    std::copy_n(&img.rgba[size_t(img.h - 1 - y) * img.w * 4], size_t(img.w) * 4, &flipped.rgba[size_t(y) * img.w * 4]);
+  svrfmt::DdsInfo info;
+  svrfmt::DdsInfoOf(p.dds, info);
+  const fs::path file = work / L"picture.dds";
+  if (!mm::WriteAll(file, svrfmt::DdsEncode(flipped, info.format, info.mips > 1))) return false;
+  const std::string why = mm::MakeDds(p.dds, file, out);
+  return Check(why.empty(), "MakeDds " + p.label + ": " + why) &&
+         Check(out.size() == p.dds.size(), "MakeDds kept the size of " + p.label);
+}
+
+// Every leaf's bytes by node path, to see what a rebuild touched.
+void Leaves(svrfmt::ArcNode& n, const std::string& path, int depth, std::map<std::string, Bytes>& out) {
+  if (depth < 6 && (n.parsed || svrfmt::ArchiveExpand(n))) {
+    for (size_t i = 0; i < n.kids.size(); ++i)
+      Leaves(n.kids[i], path.empty() ? std::to_string(i) : path + "/" + std::to_string(i), depth + 1, out);
+    return;
+  }
+  out[path] = svrfmt::ArchiveData(n);
+}
+
+void Deep(const fs::path& game, const fs::path& work, const std::string& pac) {
+  std::printf("\n== %s\n", pac.c_str());
+  Bytes file;
+  if (!Check(mm::ReadAll(game / mm::FromU8(pac), file), "read " + pac)) return;
+  svrfmt::Archive a;
+  std::string why;
+  if (!Check(svrfmt::ArchiveOpen(file, a, &why), "open " + pac + ": " + why)) return;
+  const Bytes plain = a.root.stored;
+  std::printf("%s, %zu bytes%s\n", a.format.c_str(), file.size(), a.xcompress ? " (xcompressed)" : "");
+  Tally t;
+  std::vector<Picture> pictures;
+  const fs::path samples = work / L"zlib";
+  if (pac == "pac/menu/menu.pac") g_samples = &samples;
+  Walk(a.root, "", 0, t, &pictures);
+  g_samples = nullptr;
+  std::printf("%zu nodes, %zu containers, %zu BPE, %zu ZLIB, %zu textures decoded of %zu (%zu lists, %zu unreadable)\n",
+              t.nodes, t.containers, t.bpe, t.zlib, t.dds_ok, t.dds, t.bundles, t.broken);
+  for (const auto& [format, count] : t.unread) std::printf("  not decoded: %s x%zu\n", format.c_str(), count);
+  if (t.zlib) std::printf("ZLIB entries: %zu bytes in the game, %zu packed by us\n", t.game_zlib, t.our_zlib);
+
+  // Nothing changed -> the same file.
+  Bytes same;
+  Check(mm::Build(file, {}, same).empty() && same == file, "no change keeps the file");
+  if (a.xcompress) {
+    Bytes back;
+    const Bytes stored = svrfmt::XcompressStore(plain, a.xheader);
+    Check(svrfmt::XcompressDecode(stored, back, &why) && back == plain, "stored chunks decode back: " + why);
+    std::printf("stored form: %zu bytes (original %zu)\n", stored.size(), file.size());
+  }
+  if (pictures.empty()) {
+    std::printf("no replaceable picture\n");
+    return;
+  }
+
+  // The first pictures that fit (a BPE entry may refuse to grow), at most 3, as one mod.
+  std::map<std::string, Bytes> before;
+  Leaves(a.root, "", 0, before);
+  std::vector<mm::Change> changes;
+  size_t tried = 0, refused = 0;
+  std::string refusal;
+  for (const Picture& p : pictures) {
+    if (changes.size() >= 3 || tried >= 40) break;
+    if (std::any_of(changes.begin(), changes.end(), [&](const mm::Change& c) { return c.node == p.node; })) continue;
+    mm::Change c{pac, p.node, p.label, p.index, {}};
+    if (!Changed(p, work, c.data) || c.data == p.dds) continue;
+    ++tried;
+    std::vector<mm::Change> attempt = changes;
+    attempt.push_back(c);
+    Bytes out;
+    if (const std::string e = mm::Build(file, attempt, out); !e.empty()) {
+      ++refused;
+      refusal = e;
+      continue;
+    }
+    changes = std::move(attempt);
+  }
+  std::printf("changes: %zu accepted, %zu refused of %zu tried%s%s\n", changes.size(), refused, tried,
+              refused ? " - last: " : "", refusal.c_str());
+  if (!Check(!changes.empty(), "at least one picture can be replaced in " + pac)) return;
+
+  // The mod file and back.
+  const mm::Mod mod{"check", "Check", "check", "1.0", changes};
+  const Bytes zip = mm::WriteMod(mod);
+  mm::Mod read;
+  const std::string e = mm::ReadMod(zip, read);
+  Check(e.empty(), "ReadMod: " + e);
+  bool equal = read.changes.size() == changes.size() && read.id == mod.id && read.name == mod.name;
+  for (size_t i = 0; equal && i < changes.size(); ++i) {
+    const auto &x = changes[i], &y = read.changes[i];
+    equal = x.pac == y.pac && x.node == y.node && x.label == y.label && x.picture == y.picture && x.data == y.data;
+  }
+  Check(equal, "the .svrmod reads back as written");
+
+  // Installed and built by the launcher's code into <work>\mods, then read again.
+  const fs::path mods = work / L"mods", svrmod = work / L"check.svrmod", target = mods / mm::FromU8(pac);
+  std::error_code ec;
+  fs::remove_all(mods, ec);
+  mm::WriteAll(svrmod, zip);
+  std::string name;
+  const std::string add = svrmods::Add(mods, svrmod, name);
+  Check(add.empty(), "Add: " + add);
+  for (const auto& p : svrmods::Deploy(game, mods)) Check(false, "Deploy: " + p.text + " " + p.detail);
+  Bytes built;
+  if (!Check(mm::ReadAll(target, built), "Deploy wrote " + pac)) return;
+  svrfmt::Archive b;
+  if (!Check(svrfmt::ArchiveOpen(built, b, &why), "open the built archive: " + why)) return;
+  Check(b.xcompress == a.xcompress, "same wrapping");
+  Check(b.root.stored.size() == plain.size(), "same unpacked size");
+  std::vector<svrfmt::EpacRow> was, now;
+  if (Check(svrfmt::EpacTable(plain, plain.size(), was) && svrfmt::EpacTable(b.root.stored, plain.size(), now) &&
+                was.size() == now.size(),
+            "tables read")) {
+    bool placed = true;
+    for (size_t i = 0; i < was.size(); ++i)
+      placed = placed && was[i].offset == now[i].offset && was[i].size == now[i].size && was[i].name == now[i].name;
+    Check(placed, "every top-level entry kept its place and size");
+  }
+  std::map<std::string, Bytes> after;
+  Leaves(b.root, "", 0, after);
+  Check(after.size() == before.size(), "same entries: " + std::to_string(before.size()) + " then " +
+                                           std::to_string(after.size()));
+  size_t differ = 0;
+  for (const auto& [path, data] : before)
+    if (after[path] != data) {
+      ++differ;
+      Check(std::any_of(changes.begin(), changes.end(), [&](const mm::Change& c) { return c.node == path; }),
+            "only the changed entries differ (node " + path + ")");
+    }
+  Check(differ == changes.size(), "every change is there: " + std::to_string(differ));
+  for (const auto& c : changes) {
+    const svrfmt::ArcNode* n = mm::Find(b, c.node);
+    if (!Check(n != nullptr, "find " + c.node)) continue;
+    Bytes got = svrfmt::ArchiveData(*n);
+    if (c.picture >= 0) {
+      std::vector<svrfmt::BundleTexture> texs;
+      got.clear();
+      if (svrfmt::BundleRead(svrfmt::ArchiveData(*n), texs) && size_t(c.picture) < texs.size())
+        got = texs[size_t(c.picture)].data;
+    }
+    Check(got == c.data, "the new picture is in " + c.label);
+  }
+
+  // Switched off: the archive is taken back.
+  for (const auto& info : svrmods::List(mods)) svrmods::SetOn(info, false);
+  svrmods::Deploy(game, mods);
+  Check(!fs::exists(target, ec), "switching the mod off removes the built archive");
+  fs::remove_all(mods, ec);
+  fs::remove(svrmod, ec);
+  fs::remove(work / L"picture.dds", ec);
+}
+
+int wmain(int argc, wchar_t** argv) {
+  if (argc < 3) return 2;
+  setvbuf(stdout, nullptr, _IONBF, 0);
+  const fs::path game = fs::absolute(argv[1]), work = fs::absolute(argv[2]);
+  if (mm::U8(work).starts_with(mm::U8(game))) return 2;  // never write in the game folder
+
+  std::vector<std::string> pacs;
+  std::error_code ec;
+  for (fs::recursive_directory_iterator it(game / L"pac", ec), end; !ec && it != end; it.increment(ec))
+    if (_wcsicmp(it->path().extension().c_str(), L".pac") == 0)
+      pacs.push_back(mm::U8(fs::relative(it->path(), game, ec)));
+  std::sort(pacs.begin(), pacs.end());
+
+  if (argc == 3) {
+    // Every archive: opened, its stored form round-tripped.
+    size_t opened = 0, packed = 0, epac = 0;
+    std::map<std::string, size_t> formats;
+    for (const auto& pac : pacs) {
+      Bytes file;
+      svrfmt::Archive a;
+      std::string why;
+      if (!Check(mm::ReadAll(game / mm::FromU8(pac), file), "read " + pac)) continue;
+      if (!svrfmt::ArchiveOpen(file, a, &why)) {
+        std::printf("not opened: %s (%zu bytes, %02x%02x%02x%02x): %s\n", pac.c_str(), file.size(),
+                    file.size() > 3 ? file[0] : 0, file.size() > 3 ? file[1] : 0, file.size() > 3 ? file[2] : 0,
+                    file.size() > 3 ? file[3] : 0, why.c_str());
+        continue;
+      }
+      ++opened;
+      ++formats[a.format];
+      if (a.xcompress) {
+        ++packed;
+        Bytes back;
+        const Bytes stored = svrfmt::XcompressStore(a.root.stored, a.xheader);
+        Check(svrfmt::XcompressDecode(stored, back, &why) && back == a.root.stored, pac + ": stored chunks: " + why);
+      }
+      std::vector<svrfmt::EpacRow> rows;
+      if (svrfmt::EpacTable(a.root.stored, a.root.stored.size(), rows)) {
+        ++epac;
+        Bytes placed;
+        a.xcompress = false;       // (as Build does)
+        svrfmt::ArchiveTouch(a.root);  // the top-level table written again from unchanged entries
+        const std::string e = mm::InPlace(a.root.stored, svrfmt::ArchiveSave(a), placed);
+        Check(e.empty() && placed == a.root.stored, pac + ": rebuilt unchanged: " + e);
+      }
+    }
+    std::printf("\n%zu archives, %zu opened, %zu xcompressed, %zu with a table the writer takes\n", pacs.size(), opened,
+                packed, epac);
+    for (const auto& [format, count] : formats) std::printf("  %zu x %s\n", count, format.c_str());
+  } else {
+    for (int i = 3; i < argc; ++i) Deep(game, work, mm::U8(fs::path(argv[i])));
+  }
+  std::printf("\n%d check(s) failed\n", g_failed);
+  return g_failed ? 1 : 0;
+}

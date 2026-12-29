@@ -30,6 +30,7 @@
 #include "svrfmt/archive.h"
 #include "svrfmt/texture.h"
 #include "svrfmt/xcompress.h"
+#include "zlib_like.h"
 
 namespace mm {
 
@@ -125,6 +126,8 @@ inline std::string Apply(svrfmt::Archive& a, const Change& c) {
   svrfmt::ArchiveReplace(*n, raw);
   if (svrfmt::IsBpe(old) && n->wrap == svrfmt::ArcWrap::Bpe)
     n->stored = bpe_like::EncodeLike(raw, old);  // (the unchanged blocks kept: much less growth)
+  else if (zlib_like::IsZlib(old) && n->wrap == svrfmt::ArcWrap::Zlib)
+    n->stored = zlib_like::Encode(raw);  // (svrfmt writes these stored: far too big)
   return {};
 }
 
@@ -148,6 +151,8 @@ inline std::string InPlace(const Bytes& orig, const Bytes& saved, Bytes& out) {
     Bytes raw;
     if (svrfmt::IsBpe(entry) && svrfmt::IsBpe(old) && svrfmt::BpeDecode(entry, raw))
       entry = bpe_like::EncodeLike(raw, old);
+    else if (zlib_like::IsZlib(entry) && zlib_like::IsZlib(old))
+      if (const Bytes unpacked = svrfmt::Unpack(entry); !unpacked.empty()) entry = zlib_like::Encode(unpacked);
     const std::string what = a.group + " / " + a.name;
     if (entry.size() > old.size())
       return what + ": " + std::to_string(entry.size()) + " bytes instead of " + std::to_string(old.size()) +
@@ -169,10 +174,31 @@ inline std::string Build(const Bytes& current, const std::vector<Change>& change
   if (!svrfmt::ArchiveOpen(current, a, &why)) return why;
   const Bytes plain = a.root.stored;
   const bool packed = a.xcompress;
-  for (const auto& c : changes)
+  // The compressed containers a change sits in, as they were.
+  std::map<svrfmt::ArcNode*, Bytes> inside;
+  for (const auto& c : changes) {
     if (const std::string e = Apply(a, c); !e.empty()) return e;
+    for (size_t at = c.node.find('/'); at != std::string::npos; at = c.node.find('/', at + 1))
+      if (svrfmt::ArcNode* n = Find(a, c.node.substr(0, at)); n && n->wrap != svrfmt::ArcWrap::None)
+        inside.emplace(n, n->stored);
+  }
   a.xcompress = false;
-  const Bytes saved = svrfmt::ArchiveSave(a);
+  // svrfmt writes a rebuilt container stored (uncompressed): packed again, then the tree saved again around it.
+  Bytes saved = svrfmt::ArchiveSave(a);
+  for (int round = 0; round < 8; ++round) {
+    bool again = false;
+    for (const auto& [n, old] : inside) {
+      if (!n->dirty) continue;
+      Bytes entry;
+      if (zlib_like::IsZlib(old)) entry = zlib_like::Encode(svrfmt::ArchiveData(*n));
+      else if (svrfmt::IsBpe(old)) entry = bpe_like::EncodeLike(svrfmt::ArchiveData(*n), old);
+      if (entry.empty() || entry == n->stored) continue;
+      n->stored = std::move(entry);
+      again = true;
+    }
+    if (!again) break;
+    saved = svrfmt::ArchiveSave(a);
+  }
   if (!a.root.dirty) {  // (the changes are what is there already)
     out = current;
     return {};

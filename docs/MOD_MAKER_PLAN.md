@@ -1,6 +1,6 @@
 # Mod Maker for WWE 2K15 PC: plan
 
-v1 written 2026-12-29, not compiled yet: see PORTING_PLAN of that date (the `.svrmod` is a patch, not whole files).
+v1 written 2026-12-29: compiles, archive code checked offline, window and game not tried yet (see PORTING_PLAN of that date (the `.svrmod` is a patch, not whole files).
 
 ## Base and credits
 - Closest base: WWE '12 `port/src/modmaker` (same Win32 + ImGui stack, about 16,000 lines), itself started from Kaiko's

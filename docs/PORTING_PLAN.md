@@ -1772,3 +1772,20 @@ confirmed twice (the list may still show it greyed) and the match loads with bot
 the arena list and loads the chosen one.
 
 For the launcher: `features::kUnrestrictedMatchesCvar` can name `wwe2k15_free_match_rules` once tested.
+
+## 2026-12-29 (Mods) Mod Maker archive code checked against the game files
+
+`port/tools/dev/modmaker_check.cpp` (console, game folder read only, build command in its header): 370 archives, 367
+opened (the 3 others are `dlc_mot0N.pac`, an EPK8 with nothing the reader takes), 337 XCTD. Every table rewrites
+identically and every XCTD file survives the stored form. In depth on `menu\menu.pac`, `cab\CAB.pac`, `bg\bgEtc.pac`,
+`game2dHD.pac`, `ch\chCommon.pac`, `edit\casThumb.pac`: all their textures decode; a `.svrmod` with 3 replaced pictures
+reads back, installs and deploys with the launcher's code, changes only those entries, keeps every top-level place and
+size, and switching it off removes the built archive.
+
+Fixed on the way: rebuilt `ZLIB` entries and compressed containers inside an entry were written stored, so most
+replacements in `menu.pac` and `casThumb.pac` were refused as too big. `modmaker/zlib_like.h` packs them again (checked
+with another zlib; as small as the game's level 9). A picture that compresses much worse than the original can still be
+refused (in-place rule).
+
+Not proven: that the game reads our stored XCTD form (the files get bigger on disk, up to 4x for `CAB.pac`), and any of
+this in game.
