@@ -155,3 +155,10 @@ Order: (1) MTDT/STYT field decoding (offline, python in `work/univ2k15/`), (2) s
 - Record start, six u32 (little-endian as stored): id (0x00070000 + n), 1, then what looks like match type (1, 2, 4, 8, 9, 11, 12, 14, 15, 16, 26, 27), a stipulation-like value (1, 4, 5, 9, 15, 18, 40), another (1, 4, 8, 13, 14) and a last one that follows the type (21 with 9, 24 with 12, 26 with 15, 23 with 14). **Meaning not confirmed in game.**
 - Tables 0-11 and 16-27 have 3 records each: probably the 12 monthly PPVs, twice (to verify which of the two sets is used when). Table 12 = 20 records, 13 = 12 (types 26 / 27), 14 = 5 (type 8, last = 15), 15 = 12 with id 0x0001000n, 28-31 = 3 records each.
 - Next: map the type numbers with `string.pac` match names or with an in-game card (read only), then the participant slots inside the 844 bytes. That gives Elimination Chamber / MITB / 3-on-3 templates.
+
+## 17. MTDT records are show cards: up to 10 matches of 84 bytes (2026-12-29, offline, `work/univ2k15/mtdt3.py`)
+Checked on all 133 records (859 matches, numbering and padding always consistent): record = u32 id, then 10 blocks of 21 u32:
+`match number (1-10, 0 = unused)`, `match type`, `a`, `b`, `c`, then **15 participant slots** (two u16: role code, index; `ff00ffff` = empty), then 0.
+- Slot role code 0 = 1686 slots (probably a fixed superstar id in the second u16); 16, 19-22, 24, 26, 30, 33-40 = roles (title holder, contender, a named match's winner... to be read in game). Table 14 (type 8) uses pairs 33/34 with the same index.
+- Participant counts by type: type 2, 15, 16 always 4 (tag / 4-way family); type 8 from 2 to 6; types 1, 9, 10, 11, 12, 14, 26, 27 mostly 2.
+- **To do with a PC slot (or `string.pac`)**: map type numbers to match names by opening a Universe card and comparing. Then a custom card = rewriting these blocks (the Mod Maker's archive writer can rebuild MTDT), which covers qualifiers (two-slot matches before MITB / Chamber), 3-on-3 main event and the MITB count.
