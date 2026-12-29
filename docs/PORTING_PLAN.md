@@ -1671,3 +1671,16 @@ device lock, and the render thread lets waiting helpers through in batches. It r
   it (all runs were muted). Then package/README lines and a launcher page. Possible polish: the game's message
   speaks of the Xbox Dashboard (string 30155, `text_hook.cpp`).
 - Note for tests: in the entrance editor the menus drop 150 ms key holds; use 250 ms.
+
+## 2026-12-29 (Perf) F, skip intros: the boot screens found and shortened (coded, syntax-checked, NOT built or run)
+There is no boot movie to skip: the only movie is `movies\wwe15logo_title.bk2` (title background), and the waits are
+two screens with a fixed countdown. Found offline in the generated code and the memory snapshot:
+- The game runs a table of scenes at `0x835B3DC0` (16 bytes: create function, next, other next, check), current
+  scene id at `0x838CDD84`, driven by `CStartupCtrlSequence::update` (`sub_82746CA0`). Boot goes 0, 1, 3, 4, 5.
+- Scene 3, legal screen (`LGAL`, class vtable `0x8202F838`): countdown at +120 = 300 frames, `sub_8276EE28`.
+- Scene 4, startup screen (vtable `0x8202F7D8`): countdown at +128 = 7 x 60 frames, `sub_8276E7F0`; +132 is its
+  loading step (3 = done), and in the console code the countdown can end while the step is still 2.
+- `port/src/skip_intro.cpp` (cvar `wwe2k15_skip_intro`, default true) cuts each countdown to one frame, the second
+  only when the step says done. Expected gain: up to about 5 s + 7 s, less when loading takes longer.
+- To check in the PC slot: log lines "[boot] ... frames skipped", screenshots every 2 s from launch with the cvar on
+  and off, DLC still listed (the startup screen reads `info\catalog.dlc`), the save still loads.
