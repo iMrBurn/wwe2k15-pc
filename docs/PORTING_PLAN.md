@@ -1852,3 +1852,30 @@ instructions, in the packing helpers `sub_82B0F440` (2 values, 8 calls, CPU skin
 renderers. Found by reading the code; no visual bug has been tied to it. The half-pack cvar corrects
 `sub_82B0F440` only. The full fix is in the SDK code generator (read the source into a temporary before writing),
 then a code regeneration.
+
+## 2026-12-29 (Rendu) Recompiler drops the first sign in vpkd3d128: SDK patch ready, code NOT regenerated yet
+
+- **Confirmed** (Perf's finding above): with the same source and destination register, `build_vpkd3d128` stored each half in the
+  destination, then read the next bits from the register it had just changed. Correct with two different registers.
+- **Who is affected in this image:** 4 instructions, all `vpkd3d128 v63,v63,5,2,2`, in `sub_82B0F440`, `sub_82B0F470`,
+  `sub_82B0F4B0`, `sub_82B0F500`: only the first value's sign is lost. The 25 other `vpkd3d128` use two registers and are right.
+  `vupkd3d128` (297) is safe, same register included. A scan of all 15,672 vector instructions that reuse their destination and take
+  several lines of C++ (reads of bytes already overwritten) finds these 4 and nothing else. It cannot see mistakes of another kind.
+- **Fix:** `port/patches/rexglue-sdk-vpkd3d128-same-register.patch` gathers the result in the temporary and stores it at the end, for
+  the 2 and 4 half-float forms and the 4-short form (wrong too at other positions, not used by this game), plus two
+  instruction tests for the SDK's own test suite (that suite was not run).
+- **Proof, outside the tree** (`work/dev/vpkd`): the generator's real function, before and after, for every form and position, 4 million
+  inputs each: new = right everywhere, unchanged for different registers; old = first sign lost in the game's form. The patch
+  applies after all the others.
+- **Not known:** what players see of it. No visual bug has been tied to it; look at mirrored or negative UVs on skinned models.
+
+**To put it in (needs a slot), in this order:**
+1. `git -C C:/Dev/rexglue-sdk apply <port/patches/rexglue-sdk-vpkd3d128-same-register.patch>` (not applied to the shared SDK yet).
+2. **Delete `port/generated/default/codegen.stamp`.** The generator compares only its inputs and the SDK version number, not its own
+   code: without this it says "up to date" and the fix silently does nothing.
+3. `build.ps1 -Sdk`. 11 generated files hold the changed instructions and get rewritten (plus any that `patch_codegen.py` repairs);
+   the others keep their dates, so it is not a full rebuild. If it stops on "precompiled header ... has been modified", run it again.
+4. Check: `grep -A12 "vpkd3d128 v63,v63" port/generated/default/wwe2k15_recomp.139.cpp` must show `vTemp.u16[7]`, not
+   `ctx.v63.u16[7]`. Then a match on both renderers.
+Do it before the PGO training, which should see the final code. The native half pack (`wwe2k15_fast_half_pack`) then gives the same
+result as the recompiled one, sign included; its test copies the old formula and may need the new one.
