@@ -14,9 +14,12 @@
 #include <shellapi.h>
 #include <d3d11.h>
 #include <dxgi.h>
+#include <dwmapi.h>
+#pragma comment(lib, "dwmapi.lib")
 #include <objbase.h>
 #include <wrl/client.h>
 
+#include <algorithm>
 #include <cctype>
 #include <memory>
 #include <unordered_map>
@@ -30,6 +33,7 @@
 #include "gpu_dds.h"
 #include "mod_core.h"
 #include "source.h"
+#include "look.h"
 
 extern IMGUI_IMPL_API LRESULT ImGui_ImplWin32_WndProcHandler(HWND, UINT, WPARAM, LPARAM);
 
@@ -151,21 +155,34 @@ class App {
     ListFiles();
   }
 
+  // ("--page N" on the command line, to open straight on a page: screenshots)
+  void Open(int page) { page_ = Page(std::clamp(page, 0, int(Page::kHelp))); }
+
   void Draw() {
-    ImGui::BeginChild("rail", ImVec2(170, 0), ImGuiChildFlags_Borders);
-    const std::pair<Page, const char*> pages[] = {{Page::kHome, T("Accueil", "Home")},
-                                                  {Page::kSuperstar, T("Catcheur", "Superstar")},
-                                                  {Page::kPictures, T("Images du jeu", "Game pictures")},
-                                                  {Page::kFiles, T("Fichiers des jeux", "Game files")},
-                                                  {Page::kDiscs, T("Mes disques de jeux", "My game discs")},
-                                                  {Page::kPs2, T("Catcheurs PS2", "PS2 superstars")},
-                                                  {Page::kMods, T("Mes mods", "My mods")},
-                                                  {Page::kHelp, T("Aide", "Help")}};
+    const ImVec2 o = ImGui::GetCursorScreenPos(), area = ImGui::GetContentRegionAvail();
+    look::Header(ImGui::GetWindowDrawList(), {o.x + 24, o.y + 14},
+                 T("CRÉEZ VOS MODS  ·  VOTRE JEU N'EST JAMAIS MODIFIÉ", "MAKE YOUR MODS  ·  YOUR GAME IS NEVER CHANGED"));
+    ImGui::SetCursorScreenPos({o.x + 24, o.y + 88});
+    ImGui::PushStyleColor(ImGuiCol_ChildBg, ImVec4(0, 0, 0, 0));
+    ImGui::BeginChild("rail", ImVec2(230, area.y - 88 - 34));
+    const std::pair<Page, const char*> pages[] = {{Page::kHome, T("ACCUEIL", "HOME")},
+                                                  {Page::kSuperstar, T("CATCHEUR", "SUPERSTAR")},
+                                                  {Page::kPictures, T("IMAGES DU JEU", "GAME PICTURES")},
+                                                  {Page::kFiles, T("FICHIERS DES JEUX", "GAME FILES")},
+                                                  {Page::kDiscs, T("MES DISQUES DE JEUX", "MY GAME DISCS")},
+                                                  {Page::kPs2, T("CATCHEURS PS2", "PS2 SUPERSTARS")},
+                                                  {Page::kMods, T("MES MODS", "MY MODS")},
+                                                  {Page::kHelp, T("AIDE", "HELP")}};
     for (const auto& [page, label] : pages)
-      if (ImGui::Selectable(label, page_ == page, 0, ImVec2(0, 34))) page_ = page;
+      if (look::Tile(label, label, ImVec2(220, 42), page_ == page)) page_ = page;
     ImGui::EndChild();
-    ImGui::SameLine();
-    ImGui::BeginChild("page", ImVec2(0, 0));
+    ImGui::PopStyleColor();
+    ImGui::SetCursorScreenPos({o.x + 270, o.y + 88});
+    ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(22, 18));
+    ImGui::BeginChild("page", ImVec2(area.x - 270 - 24, area.y - 88 - 34), ImGuiChildFlags_AlwaysUseWindowPadding);
+    ImGui::PopStyleVar();
+    for (const auto& [page, label] : pages)
+      if (page == page_ && page != Page::kHome) look::Title(label);
     if (!status_.empty()) ImGui::TextWrapped("%s", status_.c_str());
     if (!changes_.empty() || !videos_.empty()) ChangesPanel();
     switch (page_) {
@@ -220,23 +237,32 @@ class App {
   }
 
   void Home() {
-    ImGui::SeparatorText("WWE 2K15 Mod Maker");
+    look::Title(T("QUE VOULEZ-VOUS FAIRE ?", "WHAT DO YOU WANT TO DO?"));
     if (folders_.game.empty())
       ImGui::TextWrapped("%s", T("Jeu introuvable. Placez le Mod Maker à côté du jeu et choisissez votre dossier de "
-                                 "jeu dans le launcher (les images .iso ne sont pas encore lues ici).",
-                                 "Game not found. Keep the Mod Maker next to the game and choose your game folder in "
-                                 "the launcher (.iso images are not read here yet)."));
+                                 "jeu dans le launcher.",
+                                 "Game not found. Put the Mod Maker next to the game and pick your game folder in the "
+                                 "launcher."));
     else
-      ImGui::TextUnformatted(T("Fichiers du jeu trouvés. Ils ne sont jamais modifiés.",
-                               "Game files found. They are never changed."));
-    ImGui::Dummy(ImVec2(0, 8));
-    ImGui::TextUnformatted(T("Premier mod, en trois pas :", "Your first mod, in three steps:"));
-    ImGui::BulletText("%s", T("Page « Catcheur » : choisissez un catcheur, puis une image.",
-                              "\"Superstar\" page: choose a superstar, then a picture."));
-    ImGui::BulletText("%s", T("Donnez un nom au mod, en haut.", "Give the mod a name, at the top."));
-    ImGui::BulletText("%s", T("« Installer le mod dans le jeu », puis lancez le jeu.",
-                              "\"Install the mod in the game\", then start the game."));
-    ImGui::Dummy(ImVec2(0, 8));
+      ImGui::TextColored(ImVec4(.43f, .78f, .31f, 1), "%s", T("Fichiers du jeu trouvés.", "Game files found."));
+    const struct {
+      Page page;
+      const char *title, *what;
+    } cards[] = {
+        {Page::kSuperstar, T("CHANGER UN CATCHEUR", "CHANGE A SUPERSTAR"),
+         T("Ses portraits, son icône, ses pancartes et sa vidéo d'entrée.", "Portraits, icon, signs and entrance video.")},
+        {Page::kPictures, T("CHANGER LES IMAGES", "CHANGE THE PICTURES"),
+         T("Menu, logos des shows, arènes, écrans de chargement.", "Menu, show logos, arenas, loading screens.")},
+        {Page::kDiscs, T("MES AUTRES JEUX", "MY OTHER GAMES"),
+         T("Ouvrez vos disques PS2 et Xbox 360 et copiez leurs images.", "Open your PS2 and Xbox 360 discs.")},
+        {Page::kMods, T("MES MODS", "MY MODS"),
+         T("Activez, supprimez et vérifiez les mods installés.", "Switch, remove and check installed mods.")}};
+    const float w = (ImGui::GetContentRegionAvail().x - 16) / 2;
+    for (int i = 0; i < 4; ++i) {
+      if (i % 2) ImGui::SameLine(0, 16);
+      if (look::Tile(cards[i].title, cards[i].title, ImVec2(w - 4, 108), false, cards[i].what)) page_ = cards[i].page;
+    }
+    ImGui::Dummy(ImVec2(0, 10));
     if (ImGui::Button(T("Installer un mod (.svrmod)...", "Install a mod (.svrmod)..."))) InstallMod();
     ImGui::SameLine();
     if (ImGui::Button(T("Ouvrir le dossier mods", "Open the mods folder"))) {
@@ -244,9 +270,6 @@ class App {
       fs::create_directories(folders_.mods, ec);
       ShellExecuteW(hwnd_, L"open", folders_.mods.c_str(), nullptr, nullptr, SW_SHOWNORMAL);
     }
-    ImGui::TextDisabled("%s", T("Les mods installés s'activent, se désactivent et se suppriment dans le launcher, "
-                                "page MODS.",
-                                "Installed mods are switched on, off and removed in the launcher, MODS page."));
   }
 
   // The installed mods: on / off / remove, and what is wrong with them.
@@ -846,7 +869,7 @@ LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM w, LPARAM l) {
 
 }  // namespace
 
-int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int) {
+int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR command, int) {
   CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED);
   g_fr = PRIMARYLANGID(GetUserDefaultUILanguage()) == LANG_FRENCH;
   WNDCLASSEXW wc{sizeof(wc), CS_CLASSDC, WndProc};
@@ -861,19 +884,18 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int) {
     MessageBoxW(hwnd, L"Direct3D 11 is not available.", L"WWE 2K15 Mod Maker", MB_ICONERROR);
     return 1;
   }
+  { BOOL dark = TRUE; DwmSetWindowAttribute(hwnd, 20, &dark, sizeof(dark)); }  // (dark title bar)
   ShowWindow(hwnd, SW_SHOWDEFAULT);
   IMGUI_CHECKVERSION();
   ImGui::CreateContext();
-  ImGui::StyleColorsDark();
   ImGuiIO& io = ImGui::GetIO();
   io.IniFilename = nullptr;
-  std::error_code ec;
-  if (fs::exists(L"C:\\Windows\\Fonts\\segoeui.ttf", ec))
-    io.Fonts->AddFontFromFileTTF("C:\\Windows\\Fonts\\segoeui.ttf", 18.0f);
+  look::Setup();
   ImGui_ImplWin32_Init(hwnd);
   ImGui_ImplDX11_Init(g_device.Get(), g_context.Get());
   {
     App app(hwnd);
+    if (const wchar_t* page = wcsstr(command, L"--page ")) app.Open(_wtoi(page + 7));
     for (bool done = false; !done;) {
       MSG msg;
       while (PeekMessageW(&msg, nullptr, 0, 0, PM_REMOVE)) {
@@ -898,7 +920,11 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int) {
       const ImGuiViewport* view = ImGui::GetMainViewport();
       ImGui::SetNextWindowPos(view->WorkPos);
       ImGui::SetNextWindowSize(view->WorkSize);
-      ImGui::Begin("##main", nullptr, ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_NoMove);
+      look::Backdrop(ImGui::GetBackgroundDrawList(), view->Size, float(ImGui::GetTime()));
+      ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(0, 0));
+      ImGui::Begin("##main", nullptr,
+                   ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoBackground);
+      ImGui::PopStyleVar();
       app.Draw();
       ImGui::End();
       ImGui::Render();

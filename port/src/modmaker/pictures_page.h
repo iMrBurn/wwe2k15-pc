@@ -50,14 +50,16 @@ class PicturesPage {
       ImGui::EndCombo();
     }
     if (loaded_ != set_) Load();
-    ImGui::BeginChild("entries", ImVec2(180, 0), ImGuiChildFlags_Borders);
-    for (size_t i = 0; i < entries_.size(); ++i) {
-      ImGui::PushID(int(i));
-      if (ImGui::Selectable(entries_[i].second.c_str(), int(i) == entry_)) Pick(int(i));
-      ImGui::PopID();
+    if (entries_.size() > 1) {
+      ImGui::BeginChild("entries", ImVec2(180, 0), ImGuiChildFlags_Borders);
+      for (size_t i = 0; i < entries_.size(); ++i) {
+        ImGui::PushID(int(i));
+        if (ImGui::Selectable(entries_[i].second.c_str(), int(i) == entry_)) Pick(int(i));
+        ImGui::PopID();
+      }
+      ImGui::EndChild();
+      ImGui::SameLine();
     }
-    ImGui::EndChild();
-    ImGui::SameLine();
     ImGui::BeginChild("pictures", ImVec2(0, 0), ImGuiChildFlags_Borders);
     Grid();
     ImGui::EndChild();
