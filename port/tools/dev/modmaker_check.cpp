@@ -1,6 +1,7 @@
 // Offline check of the Mod Maker's archive code (src/modmaker) and of the launcher's .svrmod install against a
 // real game folder, which is only read. Everything written goes under <work>.
 //   modmaker_check <game> <work> [pac/... to check in depth]...
+//   modmaker_check <game> <work> --media 139         (a superstar's media: change, install, switch off)
 //   modmaker_check <game> <work> --list pac/...      (a survey of one archive)
 //   modmaker_check <game> <work> --dump pac/... 3/0  (one entry's bytes, unpacked)
 // Build (from the repo's root, output anywhere outside it; <sdk> = the ReXGlue SDK's sources):
@@ -8,6 +9,7 @@
 //     port\tools\dev\modmaker_check.cpp port\src\modmaker\svrfmt\{archive,pac,texture,xcompress}.cpp
 //     <sdk>\thirdparty\libmspack\cabextract\mspack\lzxd.c ole32.lib windowscodecs.lib
 #include "../../src/launcher/mods.h"
+#include "../../src/modmaker/media.h"
 #include "../../src/modmaker/mod_core.h"
 
 #include <cstdio>
@@ -186,7 +188,7 @@ void Deep(const fs::path& game, const fs::path& work, const std::string& pac) {
   if (!Check(!changes.empty(), "at least one picture can be replaced in " + pac)) return;
 
   // The mod file and back.
-  const mm::Mod mod{"check", "Check", "check", "1.0", changes};
+  const mm::Mod mod{"check", "Check", "check", "1.0", changes, {}};
   const Bytes zip = mm::WriteMod(mod);
   mm::Mod read;
   const std::string e = mm::ReadMod(zip, read);
@@ -256,6 +258,94 @@ void Deep(const fs::path& game, const fs::path& work, const std::string& pac) {
   fs::remove(work / L"picture.dds", ec);
 }
 
+// A busy picture with a transparent surround: the hard case for the "may not grow" rule.
+svrfmt::Image Test(int w, int h, bool noisy) {
+  svrfmt::Image img;
+  img.w = w;
+  img.h = h;
+  img.rgba.assign(size_t(w) * h * 4, 0);
+  uint32_t r = 12345;
+  for (int y = h / 8; y < h; ++y)
+    for (int x = w / 8; x < w - w / 8; ++x) {
+      uint8_t* p = &img.rgba[(size_t(y) * w + x) * 4];
+      r = r * 1103515245 + 12345;
+      p[0] = uint8_t(noisy ? r >> 16 : x * 255 / w);
+      p[1] = uint8_t(noisy ? r >> 8 : y * 255 / h);
+      p[2] = uint8_t(noisy ? r >> 24 : 128);
+      p[3] = 255;
+    }
+  return img;
+}
+
+void MediaCheck(const fs::path& game, const fs::path& work, int number) {
+  const fs::path mods = work / L"mods";
+  std::error_code ec;
+  fs::remove_all(mods, ec);
+  const auto roster = media::Roster(game);
+  std::printf("%zu names\n", roster.size());
+  std::string name;
+  for (const auto& s : roster)
+    if (s.number == number) name = s.name;
+  std::printf("number %d: %s\n", number, name.c_str());
+  Check(!name.empty(), "the superstar has a name");
+
+  mm::Mod m{"media-check", "Media check", "check", "1.0", {}, {}};
+  auto report = [&](const char* what, const media::Result& r) {
+    std::printf("%-22s %d changed, %d made simpler %s\n", what, r.done, r.simplified, r.error.c_str());
+    Check(r.done > 0, what);
+  };
+  for (const bool noisy : {false, true}) {
+    std::printf("-- %s picture\n", noisy ? "noisy" : "smooth");
+    for (int i = 0; i < 3; ++i)
+      report(media::kPortraits[i], media::SetPortrait(game, mods, number, i, Test(600, 800, noisy), m.changes));
+    report("grid icon", media::SetIcon(game, mods, number, Test(200, 200, noisy), m.changes));
+    media::Pac audience = media::Open(game, mods, "pac/audience.pac");
+    const auto signs = media::Signs(audience, number);
+    std::printf("%zu signs\n", signs.size());
+    for (const auto& [id, node] : signs)
+      report(("sign " + std::to_string(id)).c_str(),
+             media::SetSign(game, mods, node, Test(128, 128, noisy), m.changes));
+  }
+
+  const auto videos = media::Videos(game, number);
+  std::printf("%zu videos\n", videos.size());
+  if (Check(!videos.empty(), "a video")) {
+    Bytes video;
+    media::VideoInfo v;
+    Check(mm::ReadAll(game / mm::FromU8(videos[0]), video) && media::ReadVideo(video, v), "video header");
+    std::printf("video %u x %u, %u frames\n", v.width, v.height, v.frames);
+    m.files.push_back({videos[0], video});
+  }
+
+  const Bytes zip = mm::WriteMod(m);
+  std::printf("mod: %zu changes, %zu files, %zu bytes\n", m.changes.size(), m.files.size(), zip.size());
+  mm::Mod back;
+  const std::string e = mm::ReadMod(zip, back);
+  Check(e.empty() && back.changes.size() == m.changes.size() && back.files.size() == m.files.size(), "reads back " + e);
+  mm::WriteAll(work / L"media.svrmod", zip);
+  std::string added;
+  Check(svrmods::Add(mods, work / L"media.svrmod", added).empty(), "Add");
+  for (const auto& p : svrmods::Deploy(game, mods)) Check(false, "Deploy: " + p.text + " " + p.detail);
+  for (const auto& c : m.changes) {
+    media::Pac p = media::Open(game, mods, c.pac);
+    Bytes got = c.picture >= 0 ? media::SignPicture(p, c.node) : media::NodeData(p, c.node);
+    Check(got == c.data, "installed: " + c.pac + " " + c.label);
+  }
+  for (const auto& f : m.files) {
+    Bytes got;
+    Check(mm::ReadAll(mods / mm::FromU8(f.path), got) && got == f.data, "installed: " + f.path);
+  }
+  for (const auto& info : svrmods::List(mods)) svrmods::SetOn(info, false);
+  svrmods::Deploy(game, mods);
+  size_t left = 0;
+  for (fs::recursive_directory_iterator it(mods, ec), end; !ec && it != end; it.increment(ec))
+    left += it->is_regular_file(ec) && it->path().extension() != L".svrmod" && it->path().filename() != L"disabled" &&
+            it->path().filename() != L"deployed.txt";
+  Check(left == 0, "switching the mod off removes everything built");
+  fs::remove_all(mods, ec);
+  fs::remove(work / L"media.svrmod", ec);
+}
+
 int wmain(int argc, wchar_t** argv) {
   if (argc < 3) return 2;
   setvbuf(stdout, nullptr, _IONBF, 0);
@@ -269,6 +359,11 @@ int wmain(int argc, wchar_t** argv) {
       pacs.push_back(mm::U8(fs::relative(it->path(), game, ec)));
   std::sort(pacs.begin(), pacs.end());
 
+  if (argc == 5 && !wcscmp(argv[3], L"--media")) {
+    MediaCheck(game, work, _wtoi(argv[4]));
+    std::printf("\n%d check(s) failed\n", g_failed);
+    return g_failed ? 1 : 0;
+  }
   if (argc == 6 && !wcscmp(argv[3], L"--dump")) {  // one entry's unpacked bytes, into the work folder
     Bytes file;
     svrfmt::Archive a;

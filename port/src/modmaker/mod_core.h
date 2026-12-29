@@ -351,14 +351,28 @@ inline bool ZipRead(const Bytes& z, Files& files) {
 
 // ---------------------------------------------------------------- the mod file
 
+// A whole file of the author's own put in the mods folder (a video).
+struct WholeFile {
+  std::string path;  // "movies/titantron/ent_0139_0_0.bk2"
+  Bytes data;
+};
+
 struct Mod {
   std::string id, name, author, version;
   std::vector<Change> changes;
+  std::vector<WholeFile> files;
 };
 
 // Only an archive under pac/: nothing outside the mods folder can be written.
 inline bool SafePac(const std::string& p) {
   if (p.size() < 9 || p.compare(0, 4, "pac/") != 0 || _stricmp(p.c_str() + p.size() - 4, ".pac") != 0) return false;
+  if (p.find("..") != std::string::npos || p.find("//") != std::string::npos) return false;
+  return p.find_first_of(":\\*?\"<>|") == std::string::npos;
+}
+
+// Only a video under movies/.
+inline bool SafeFile(const std::string& p) {
+  if (p.size() < 12 || p.compare(0, 7, "movies/") != 0 || _stricmp(p.c_str() + p.size() - 4, ".bk2") != 0) return false;
   if (p.find("..") != std::string::npos || p.find("//") != std::string::npos) return false;
   return p.find_first_of(":\\*?\"<>|") == std::string::npos;
 }
@@ -379,6 +393,11 @@ inline Bytes WriteMod(const Mod& m) {
     // change=file|pac|node|picture|label (the label last: it is the only free text)
     text += "change=" + file + "|" + c.pac + "|" + c.node + "|" + std::to_string(c.picture) + "|" + c.label + "\n";
     files[file] = c.data;
+  }
+  for (size_t i = 0; i < m.files.size(); ++i) {
+    const std::string file = "files/" + std::to_string(i) + ".bin";
+    text += "file=" + file + "|" + m.files[i].path + "\n";  // file=data|where it goes
+    files[file] = m.files[i].data;
   }
   files["manifest.txt"] = Bytes(text.begin(), text.end());
   return ZipWrite(files);
@@ -405,6 +424,13 @@ inline std::string ReadMod(const Bytes& zip, Mod& m) {
     else if (k == "name") m.name = v;
     else if (k == "author") m.author = v;
     else if (k == "version") m.version = v;
+    else if (k == "file") {
+      const size_t bar = v.find('|');
+      if (bar == std::string::npos) return "damaged mod file";
+      const std::string from = v.substr(0, bar), to = v.substr(bar + 1);
+      if (!SafeFile(to) || !files.count(from)) return "damaged mod file";
+      m.files.push_back({to, files[from]});
+    }
     else if (k == "change") {
       std::string part[4];
       size_t p = 0;
@@ -425,7 +451,7 @@ inline std::string ReadMod(const Bytes& zip, Mod& m) {
     }
   }
   if (game != "wwe2k15" || type != "patch") return "this mod is not for this game";
-  return m.changes.empty() ? "empty mod" : "";
+  return m.changes.empty() && m.files.empty() ? "empty mod" : "";
 }
 
 // The archive a change starts from: the one already in mods, else the game's.

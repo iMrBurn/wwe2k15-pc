@@ -6,6 +6,7 @@
 // from the game's own ones, with every mod that is on:
 //   mods\.svrmods\Patch\<id>\mod.svrmod   an installed mod; a "disabled" file beside it switches it off
 //   mods\pac\...                          the rebuilt archives the game reads instead of its own
+//   mods\movies\...                       a mod's whole files (videos), written the same way
 //   mods\.svrmods\deployed.txt            which archives the launcher wrote (path, size, time)
 // An archive the player put in mods by hand (or the Mod Maker wrote there) is never replaced or deleted.
 // Of two mods changing the same entry, the first one (by folder name) wins.
@@ -62,7 +63,7 @@ inline std::vector<Info> List(const fs::path& mods) {
       info.name = m.name.empty() ? info.id : m.name;
       info.author = m.author;
       info.version = m.version;
-      info.changes = m.changes.size();
+      info.changes = m.changes.size() + m.files.size();
     } else {
       info.name = info.id;
       info.broken = true;
@@ -131,7 +132,7 @@ inline std::map<std::string, Stamp> ReadDeployed(const fs::path& mods) {
     const size_t a = line.find('\t'), b = a == std::string::npos ? a : line.find('\t', a + 1);
     if (b == std::string::npos) continue;
     const std::string pac = line.substr(0, a);
-    if (!mm::SafePac(pac)) continue;  // only ever pac/... files below mods
+    if (!mm::SafePac(pac) && !mm::SafeFile(pac)) continue;  // only ever pac/... and movies/... below mods
     out[pac] = {std::strtoull(line.c_str() + a + 1, nullptr, 10), std::strtoll(line.c_str() + b + 1, nullptr, 10)};
   }
   return out;
@@ -149,6 +150,7 @@ inline std::vector<Problem> Deploy(const fs::path& game, const fs::path& mods) {
   // pac -> (mod's name, its changes for that archive), in mod order.
   std::map<std::string, std::vector<std::pair<std::string, std::vector<mm::Change>>>> wanted;
   std::map<std::string, std::string> taken;  // "pac|node" -> pictures already changed there (",-1," = all of it)
+  std::map<std::string, svrfmt::Bytes> whole;  // path -> the whole file of the first mod that has it
   for (const Info& info : List(mods)) {
     if (!info.on) continue;
     mm::Mod m;
@@ -157,6 +159,8 @@ inline std::vector<Problem> Deploy(const fs::path& game, const fs::path& mods) {
       problems.push_back({Problem::kBrokenMod, info.name, why});
       continue;
     }
+    for (auto& f : m.files)
+      if (!whole.emplace(f.path, std::move(f.data)).second) problems.push_back({Problem::kOverlap, info.name, f.path});
     std::map<std::string, std::vector<mm::Change>> by_pac;
     std::map<std::string, std::string> mine;
     for (auto& c : m.changes) {
@@ -214,6 +218,20 @@ inline std::vector<Problem> Deploy(const fs::path& game, const fs::path& mods) {
       continue;
     }
     now[pac] = stamp;
+  }
+  for (const auto& [path, data] : whole) {
+    const fs::path target = mods / mm::FromU8(path);
+    const auto ours = deployed.find(path);
+    Stamp stamp;
+    if (fs::exists(target, ec) && !(ours != deployed.end() && StampOf(target, stamp) && stamp == ours->second)) {
+      problems.push_back({Problem::kPlayerFile, path, {}});
+      continue;
+    }
+    if (!mm::WriteAll(target, data) || !StampOf(target, stamp)) {
+      problems.push_back({Problem::kWrite, path, {}});
+      continue;
+    }
+    now[path] = stamp;
   }
   // Take back the archives written before and not rebuilt now (only while they are still ours).
   for (const auto& [pac, old] : deployed) {

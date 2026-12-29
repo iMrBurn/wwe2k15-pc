@@ -1,7 +1,8 @@
-// WWE 2K15 Mod Maker ("WWE 2K15 Mod Maker.exe", next to the game), version 1: look inside the game's archives
-// (.pac), export what is there, replace a texture (or an entry), then install the result as a mod or save it as a
-// .svrmod to share (mod_core.h: only the author's own data travels). The game's files are never written. Mods are
-// installed as the launcher's MODS page does it (launcher/mods.h), which also switches them off and removes them.
+// WWE 2K15 Mod Maker ("WWE 2K15 Mod Maker.exe", next to the game): change a superstar's pictures, signs and video
+// (superstar_page.h), or look inside the game's archives (.pac), export and replace; then install the result as a mod
+// or save it as a .svrmod to share (mod_core.h: only the author's own data travels). The game's files are never
+// written. Mods are installed as the launcher's MODS page does it (launcher/mods.h), which also switches them off and
+// removes them. Parity with WWE '12 PC's Mod Maker is the target: docs/MOD_MAKER_PLAN.md.
 //
 // The archive browser follows WWE '12 PC's Mod Maker (pac_page.h), itself based on Kaiko's SvR 2011 Mod Maker
 // (https://github.com/KaikoClanworth1/wwe-svr2011-pc, MIT); svrfmt/ is Kaiko's code.
@@ -10,6 +11,7 @@
 #define NOMINMAX
 #include <windows.h>
 #include <commdlg.h>
+#include <shellapi.h>
 #include <d3d11.h>
 #include <dxgi.h>
 #include <objbase.h>
@@ -102,26 +104,59 @@ std::string Human(size_t b) {
   return s;
 }
 
-// ---------------------------------------------------------------- the window's one page
+ComPtr<ID3D11ShaderResourceView> Upload(const svrfmt::Image& img) {
+  D3D11_TEXTURE2D_DESC td{};
+  td.Width = UINT(img.w);
+  td.Height = UINT(img.h);
+  td.MipLevels = 1;
+  td.ArraySize = 1;
+  td.Format = DXGI_FORMAT_R8G8B8A8_UNORM;
+  td.SampleDesc.Count = 1;
+  td.BindFlags = D3D11_BIND_SHADER_RESOURCE;
+  const D3D11_SUBRESOURCE_DATA init{img.rgba.data(), UINT(img.w * 4), 0};
+  ComPtr<ID3D11Texture2D> t;
+  ComPtr<ID3D11ShaderResourceView> view;
+  if (img.w > 0 && SUCCEEDED(g_device->CreateTexture2D(&td, &init, &t)))
+    g_device->CreateShaderResourceView(t.Get(), nullptr, &view);
+  return view;
+}
+
+}  // namespace
+
+#include "superstar_page.h"
+
+namespace {
+
+// ---------------------------------------------------------------- the window
+
+enum class Page { kHome, kSuperstar, kFiles, kHelp };
 
 class App {
  public:
-  explicit App(HWND hwnd) : hwnd_(hwnd), folders_(FindFolders()) { ListFiles(); }
+  explicit App(HWND hwnd)
+      : hwnd_(hwnd), folders_(FindFolders()), star_(hwnd, folders_, changes_, videos_, status_) {
+    ListFiles();
+  }
 
   void Draw() {
-    Toolbar();
-    if (!status_.empty()) ImGui::TextWrapped("%s", status_.c_str());
-    if (!changes_.empty()) ChangesPanel();
-    if (!archive_) return;
-    ImGui::Text("%s  (%s, %s)%s", pac_.c_str(), archive_->format.c_str(), Human(archive_->original.size()).c_str(),
-                modded_ ? T("  - version du mod", "  - modded version") : "");
-    const float tree_w = std::max(320.0f, ImGui::GetContentRegionAvail().x * 0.42f);
-    ImGui::BeginChild("tree", ImVec2(tree_w, 0), ImGuiChildFlags_Borders);
-    Tree(archive_->root, "");
+    ImGui::BeginChild("rail", ImVec2(170, 0), ImGuiChildFlags_Borders);
+    const std::pair<Page, const char*> pages[] = {{Page::kHome, T("Accueil", "Home")},
+                                                  {Page::kSuperstar, T("Catcheur", "Superstar")},
+                                                  {Page::kFiles, T("Fichiers du jeu", "Game files")},
+                                                  {Page::kHelp, T("Aide", "Help")}};
+    for (const auto& [page, label] : pages)
+      if (ImGui::Selectable(label, page_ == page, 0, ImVec2(0, 34))) page_ = page;
     ImGui::EndChild();
     ImGui::SameLine();
-    ImGui::BeginChild("details", ImVec2(0, 0), ImGuiChildFlags_Borders);
-    Details();
+    ImGui::BeginChild("page", ImVec2(0, 0));
+    if (!status_.empty()) ImGui::TextWrapped("%s", status_.c_str());
+    if (!changes_.empty() || !videos_.empty()) ChangesPanel();
+    switch (page_) {
+      case Page::kHome: Home(); break;
+      case Page::kSuperstar: star_.Draw(); break;
+      case Page::kFiles: Files(); break;
+      case Page::kHelp: Help(); break;
+    }
     ImGui::EndChild();
   }
 
@@ -143,6 +178,73 @@ class App {
     std::sort(files_.begin(), files_.end());
   }
 
+  void Home() {
+    ImGui::SeparatorText("WWE 2K15 Mod Maker");
+    if (folders_.game.empty())
+      ImGui::TextWrapped("%s", T("Jeu introuvable. Placez le Mod Maker à côté du jeu et choisissez votre dossier de "
+                                 "jeu dans le launcher (les images .iso ne sont pas encore lues ici).",
+                                 "Game not found. Keep the Mod Maker next to the game and choose your game folder in "
+                                 "the launcher (.iso images are not read here yet)."));
+    else
+      ImGui::TextUnformatted(T("Fichiers du jeu trouvés. Ils ne sont jamais modifiés.",
+                               "Game files found. They are never changed."));
+    ImGui::Dummy(ImVec2(0, 8));
+    ImGui::TextUnformatted(T("Premier mod, en trois pas :", "Your first mod, in three steps:"));
+    ImGui::BulletText("%s", T("Page « Catcheur » : choisissez un catcheur, puis une image.",
+                              "\"Superstar\" page: choose a superstar, then a picture."));
+    ImGui::BulletText("%s", T("Donnez un nom au mod, en haut.", "Give the mod a name, at the top."));
+    ImGui::BulletText("%s", T("« Installer le mod dans le jeu », puis lancez le jeu.",
+                              "\"Install the mod in the game\", then start the game."));
+    ImGui::Dummy(ImVec2(0, 8));
+    if (ImGui::Button(T("Installer un mod (.svrmod)...", "Install a mod (.svrmod)..."))) InstallMod();
+    ImGui::SameLine();
+    if (ImGui::Button(T("Ouvrir le dossier mods", "Open the mods folder"))) {
+      std::error_code ec;
+      fs::create_directories(folders_.mods, ec);
+      ShellExecuteW(hwnd_, L"open", folders_.mods.c_str(), nullptr, nullptr, SW_SHOWNORMAL);
+    }
+    ImGui::TextDisabled("%s", T("Les mods installés s'activent, se désactivent et se suppriment dans le launcher, "
+                                "page MODS.",
+                                "Installed mods are switched on, off and removed in the launcher, MODS page."));
+  }
+
+  void Help() {
+    ImGui::SeparatorText(T("On ne peut rien casser", "You cannot break anything"));
+    ImGui::TextWrapped("%s", T("Le jeu d'origine n'est jamais modifié : les changements vont dans le dossier « mods ». "
+                               "Désactivez le mod dans le launcher et tout revient comme avant.",
+                               "The original game is never changed: changes go into the \"mods\" folder. Switch the "
+                               "mod off in the launcher and everything is as before."));
+    ImGui::SeparatorText(T("Images", "Pictures"));
+    ImGui::TextWrapped("%s", T("PNG, JPG, BMP ou DDS. Chaque image garde sa place dans les fichiers du jeu : si la "
+                               "vôtre est très détaillée, le Mod Maker la simplifie un peu pour qu'elle tienne.",
+                               "PNG, JPG, BMP or DDS. Each picture keeps its place in the game's files: if yours is very "
+                               "detailed, the Mod Maker simplifies it a little so that it fits."));
+    ImGui::SeparatorText(T("Partager", "Sharing"));
+    ImGui::TextWrapped("%s", T("« Enregistrer en .svrmod » fait un fichier qui ne contient que vos images et vidéos, "
+                               "aucune donnée du jeu.",
+                               "\"Save as .svrmod\" makes a file holding only your pictures and videos, no game data."));
+    ImGui::SeparatorText(T("Crédits", "Credits"));
+    ImGui::TextWrapped("%s", T("D'après le Mod Maker de WWE SmackDown vs. Raw 2011 PC de Kaiko (licence MIT), dont les "
+                               "lecteurs d'archives sont repris. LZX : libmspack (LGPL 2.1).",
+                               "After Kaiko's Mod Maker for WWE SmackDown vs. Raw 2011 PC (MIT licence), whose archive "
+                               "readers are used. LZX: libmspack (LGPL 2.1)."));
+  }
+
+  void Files() {
+    Toolbar();
+    if (!archive_) return;
+    ImGui::Text("%s  (%s, %s)%s", pac_.c_str(), archive_->format.c_str(), Human(archive_->original.size()).c_str(),
+                modded_ ? T("  - version du mod", "  - modded version") : "");
+    const float tree_w = std::max(320.0f, ImGui::GetContentRegionAvail().x * 0.42f);
+    ImGui::BeginChild("tree", ImVec2(tree_w, 0), ImGuiChildFlags_Borders);
+    Tree(archive_->root, "");
+    ImGui::EndChild();
+    ImGui::SameLine();
+    ImGui::BeginChild("details", ImVec2(0, 0), ImGuiChildFlags_Borders);
+    Details();
+    ImGui::EndChild();
+  }
+
   void Toolbar() {
     if (folders_.game.empty()) {
       ImGui::TextWrapped("%s", T("Jeu introuvable. Placez le Mod Maker à côté du jeu et choisissez votre dossier de "
@@ -159,12 +261,6 @@ class App {
         if (f.find(filter_) != std::string::npos && ImGui::Selectable(f.c_str(), f == pac_)) Open(f);
       ImGui::EndCombo();
     }
-    ImGui::SameLine();
-    if (ImGui::Button(T("Installer un mod (.svrmod)...", "Install a mod (.svrmod)..."))) InstallMod();
-    ImGui::SameLine();
-    if (archive_ && modded_)
-      ImGui::TextDisabled("%s", T("Les mods installés se désactivent et se suppriment dans le launcher, page MODS.",
-                                  "Installed mods are switched off and removed in the launcher, MODS page."));
   }
 
   // Changes not saved yet stay (a mod may change several archives): they are shown again here.
@@ -252,18 +348,7 @@ class App {
     }
     svrfmt::Image img;
     if (svrfmt::DdsDecode(dds, img) && img.w > 0) {
-      D3D11_TEXTURE2D_DESC td{};
-      td.Width = UINT(img.w);
-      td.Height = UINT(img.h);
-      td.MipLevels = 1;
-      td.ArraySize = 1;
-      td.Format = DXGI_FORMAT_R8G8B8A8_UNORM;
-      td.SampleDesc.Count = 1;
-      td.BindFlags = D3D11_BIND_SHADER_RESOURCE;
-      const D3D11_SUBRESOURCE_DATA init{img.rgba.data(), UINT(img.w * 4), 0};
-      ComPtr<ID3D11Texture2D> t;
-      if (SUCCEEDED(g_device->CreateTexture2D(&td, &init, &t)))
-        g_device->CreateShaderResourceView(t.Get(), nullptr, &p.view);
+      p.view = Upload(img);
       p.w = img.w;
       p.h = img.h;
     }
@@ -345,7 +430,8 @@ class App {
     for (const auto& c : changes_)
       ImGui::BulletText("%s : %s%s", c.pac.c_str(), c.label.c_str(),
                         c.picture >= 0 ? (" #" + std::to_string(c.picture)).c_str() : "");
-    if (archive_ && archive_->xcompress)
+    for (const auto& f : videos_) ImGui::BulletText("%s", f.path.c_str());
+    if (page_ == Page::kFiles && archive_ && archive_->xcompress)
       ImGui::TextDisabled("%s", T("Archive compressée : sa réécriture n'est pas encore confirmée en jeu.",
                                   "Compressed archive: writing it back is not confirmed in game yet."));
     ImGui::SetNextItemWidth(220);
@@ -361,7 +447,10 @@ class App {
     ImGui::SameLine();
     if (ImGui::Button(T("Tout annuler", "Undo all"))) {
       changes_.clear();
-      Open(std::string(pac_));
+      videos_.clear();
+      star_.Forget();
+      status_.clear();
+      if (archive_) Open(std::string(pac_));
     }
     ImGui::Separator();
   }
@@ -373,6 +462,7 @@ class App {
     m.version = "1.0";
     for (const unsigned char c : m.name) m.id += std::isalnum(c) ? char(std::tolower(c)) : '_';
     m.changes = changes_;
+    m.files = videos_;
     return m;
   }
 
@@ -407,6 +497,7 @@ class App {
   // Rebuilds mods\pac from every installed mod and says what was left out.
   void Deploy(const std::string& done) {
     status_ = done;
+    star_.Forget();
     for (const auto& p : svrmods::Deploy(folders_.game, folders_.mods)) {
       std::string text = p.text;
       switch (p.kind) {
@@ -450,6 +541,9 @@ class App {
           all.push_back(std::move(o));
       all.insert(all.end(), m.changes.begin(), m.changes.end());
       m.changes = std::move(all);
+      for (auto& o : old.files)
+        if (std::none_of(m.files.begin(), m.files.end(), [&](const mm::WholeFile& f) { return f.path == o.path; }))
+          m.files.push_back(std::move(o));
     }
     if (!mm::WriteAll(dir / L"mod.svrmod", mm::WriteMod(m))) {
       status_ = T("Écriture impossible.", "Could not write it.");
@@ -474,12 +568,15 @@ class App {
   std::vector<std::string> files_;
   std::unique_ptr<svrfmt::Archive> archive_;
   std::vector<mm::Change> changes_;
+  std::vector<mm::WholeFile> videos_;
   std::vector<Picture> pictures_;
   std::string pac_, selected_, label_, kind_, text_, status_;
   Bytes data_;
   std::unordered_map<std::string, bool> containers_;  // by node path
   bool modded_ = false, container_ = false;
   char filter_[64] = {}, name_[64] = {}, author_[64] = {};
+  SuperstarPage star_;
+  Page page_ = Page::kHome;
 };
 
 // ---------------------------------------------------------------- window

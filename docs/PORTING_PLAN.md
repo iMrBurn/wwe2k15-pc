@@ -1787,5 +1787,9 @@ replacements in `menu.pac` and `casThumb.pac` were refused as too big. `modmaker
 with another zlib; as small as the game's level 9). A picture that compresses much worse than the original can still be
 refused (in-place rule).
 
+Added the same day: the window's Superstar page (`modmaker/media.h`, `superstar_page.h`): portraits, grid icon, crowd
+signs, entrance video; `.svrmod` can now carry whole `movies/*.bk2` files. `modmaker_check ... --media 139` passes
+(change, save, install, deploy, read back, switch off). Where 2K15 keeps these: MOD_MAKER_PLAN.md.
+
 Not proven: that the game reads our stored XCTD form (the files get bigger on disk, up to 4x for `CAB.pac`), and any of
 this in game.

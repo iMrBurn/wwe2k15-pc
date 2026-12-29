@@ -92,22 +92,22 @@ lines). States: **done** (tried in game), **untested** (coded, not tried in game
 | # | WWE '12 page / feature | State | Notes for 2K15 |
 |---|---|---|---|
 | 0 | `.svrmod`, launcher install / on-off / remove, conflicts | untested | patch mods (changed entries); Launcher chat's MODS page |
-| 0 | Whole-file changes in a mod (videos) | missing | needed by Videos |
+| 0 | Whole-file changes in a mod (videos) | untested | `movies/*.bk2` only; written by the launcher like the archives |
 | 0 | French / English | untested | |
-| 1 | Home + first steps | missing | |
+| 1 | Home + first steps | untested | window compiled, not looked at |
 | 2 | Game files: browse, preview, export, replace | untested | archive code checked offline; `.iso` reading missing |
-| 3 | Media: portraits of the game's superstars | missing | TGA in compressed entries, must not grow |
-| 3 | Media: grid icon | missing | not in WWE '12 (its SSFD was never done) |
+| 3 | Media: portraits of the game's superstars | untested | Superstar page; HD and SD; checked offline on John Cena (a very busy picture is simplified to fit) |
+| 3 | Media: grid icon | untested | not in WWE '12 (its SSFD was never done) |
 | 3 | Media: entrance themes | missing | own songs work through the `music` folder; a per-superstar theme needs the Wwise `.pck` |
-| 4 | Entrance videos | missing | a `.bk2` file works today. MP4 / picture import: no Bink 2 encoder; **to try**: whether the game also plays Bink 1 (`BIKi`), for which WWE '12 has Kaiko's encoder |
+| 4 | Entrance videos | untested | a ready `.bk2` replaces one of the superstar's (Superstar page). MP4 / picture import: no Bink 2 encoder; **to try**: whether the game also plays Bink 1 (`BIKi`), for which WWE '12 has Kaiko's encoder |
 | 4 | Add a new video to Create an Entrance | missing | needs game code, like WWE '12's |
-| 5 | Crowd signs | missing | |
+| 5 | Crowd signs | untested | the game's own signs, one by one; adding signs: missing |
 | 6 | Menu backgrounds (replace; random one per start) | missing | entries of `MnLayHD.pac` to identify on screen (PC slot); random pick needs game code |
 | 7 | Look: pictures by purpose, save as PNG | missing | loading screens, arena pictures, logos |
 | 7 | Universe logos, match-up and arena pictures | missing | same mechanism as Look |
 | 8 | Belts & weapons | missing | location in 2K15 to find (`bgEtc.pac`, `evt`) |
 | 9 | Check mods (mod doctor) | missing | grows with each page |
-| 10 | Help | missing | |
+| 10 | Help | untested | short; grows with each page |
 | 11 | Superstars: attire textures, materials, 3D view | missing | `ch\chNNN.pac` (XCTD); model format to read |
 | 11 | Threads parts, one more attire, entrance attire | missing | |
 | 12 | CAW: list pictures, export / import | missing | 2K15 save layout and checksums to study |
