@@ -1873,11 +1873,11 @@ void DrawControls(ImDrawList* d, ImVec2 o, ImVec2 area) {
   if (ImGui::Checkbox(tr("Clavier AZERTY (français)"), &opt.azerty)) SaveOptions();
   // Works with a pad or the keyboard: it does not turn the keyboard pad on by itself.
   if (features::kMenuMouse) {
-  ImGui::SetCursorScreenPos({o.x + area.x * 0.5f + 16, o.y + 232});
+  ImGui::SetCursorScreenPos({o.x + area.x * 0.64f, o.y + 232});
   if (ImGui::Checkbox(tr("Souris dans les menus du jeu"), &opt.menu_mouse)) SaveOptions();
-  d->AddText(ui_font, 15, {o.x + area.x * 0.5f + 44, o.y + 264}, kMuted,
+  d->AddText(ui_font, 15, {o.x + area.x * 0.64f + 28, o.y + 256}, kMuted,
              tr("Clic gauche = A, clic droit = B, molette = haut / bas. Pas de pointeur : on ne vise pas les boutons."),
-             nullptr, area.x * 0.5f - 80);
+             nullptr, area.x * 0.36f - 60);
   }
   // With a pad plugged in, the keyboard can be a second player instead of sharing player one.
   if (pad || opt.separate_player) {
@@ -1889,7 +1889,7 @@ void DrawControls(ImDrawList* d, ImVec2 o, ImVec2 area) {
                tr("Appuie sur START avec la manette (joueur 1 = profil et sauvegardes) ; le clavier est le joueur 2."));
   }
   if (opt.keyboard)
-    d->AddText(ui_font, 15, {o.x + 48, o.y + 286}, kGold,
+    d->AddText(ui_font, 15, {o.x + 48, o.y + 290}, kGold,
                tr("Écrire un nom au clavier : Entrée = valider (Start), Échap = retour (B), quelles que soient tes touches."));
   DrawKeyMapping(d, o, area);
 }
