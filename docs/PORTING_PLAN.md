@@ -1725,3 +1725,28 @@ two screens with a fixed countdown. Found offline in the generated code and the 
   on a 6-man); (2) the pack, only with the exhaustive offline test; (3) the loops, only if still hot, checked by
   comparing output memory with the recompiled function on real matches (dot products must match bit for bit:
   `vmaddfp` is emulated with its own rounding and flush-to-zero).
+
+## 2026-12-29 (Rendu) H, 21:9 on the native renderer: coded behind `wwe2k15_widescreen` (default false), syntax-checked, NOT built or run
+
+Port of WWE '12 PC's wide screen (its commits 1ec0082 and a11e428, itself after Kaiko's SvR 2011 `native_widescreen`; credit in
+THIRD_PARTY.md). New file `native/wwe2k15_widescreen.cpp` (picked up by the native glob, so the next `build.ps1` lets CMake
+regenerate); changes in `svr_resources`, `reblue/gpu/draw.cpp`, `hooks/draw.cpp`, `hooks/device.cpp`, `present.cpp`.
+Native renderer only: `wwe2k15.exe` (Xenos) does not change.
+
+- **Camera:** six functions read the 16:9 constant 0x820263A0 (scan of the generated code): `sub_82AAE060` (projection),
+  `sub_827527C0`, `sub_82757148`, `sub_827574B0`, `sub_82756B90`, `sub_826C6AC8`. While a 3D scene is drawn it holds the screen's
+  aspect. What `sub_82756B90` does with it was not read in detail.
+- **Trap, not in '12:** `sub_82B45118` and `sub_826C6AC8` build view volumes with tan(half angle * aspect), not tan(half angle) *
+  aspect. Past 90 degrees that turns over (half vertical angle above 38 degrees at 21:9, 25 at 32:9). `sub_82B45118` now gets the
+  aspect that gives the 16:9 volume's width times the widening. `sub_826C6AC8` reads the constant itself: it is changed for that
+  call only near the limit (or the camera's angle on 16:10). Another thread may read the changed value meanwhile (known, small).
+- **When:** the 320x736 / 640x736 scene surface (drawn at 1280x736) marks a 3D scene. The creation editors use it too, so they
+  should become wide as well: to look at. 2D menus and loading screens stay 16:9.
+- **Shape per frame:** decided once per frame in `SvrOnFrame`, unlike '12, so the full-screen targets never change in mid-frame.
+- **HUD:** pixel-position quads without depth test go to the 16:9 middle, and so does their scissor (2K15's HUD uses scissor
+  rectangles; '12 did not need it). A quad reaching both sides (fades, bars) fills the width.
+- **Off:** shape 1:1, the constant's page is not touched, the three camera hooks pass through. From reading the code, not from a run.
+
+**To test (needs the PC and a full build):** first with the option off (same picture and fps as before). Then on, with a 21:9 window:
+1v1 (things popping at the sides, arena and crowd edges, shadows, names over wrestlers), entrance, replay, pause menu, HUD,
+videos, back to the menus, creation editors, then 32:9 and 16:10, and fps against 16:9 (about 1.3x the pixels at 21:9).

@@ -41,6 +41,9 @@ unsigned SvrFxaaLevel();  // native/wwe2k15_gamma.cpp: svr_fxaa
 #endif
 
 namespace bd::gpu {
+#if defined(SVR_NATIVE_RENDERER)
+float SvrHostAspect(const GuestTexture *host);  // native/svr_resources.cpp
+#endif
 
 namespace {
 
@@ -235,10 +238,16 @@ void RecordPresentPass(VideoState &s, GuestTexture *rt,
                                back, plume::RenderTextureLayout::COLOR_WRITE));
   s.command_list->setFramebuffer(back_fb);
 
-  const double present_aspect =
+  double present_aspect =
       (bd::engine::SofdecPlayer::Playing() && !Output::StretchToFill())
           ? kDesignCanvasAspect
           : Output::RenderAspect();
+#if defined(SVR_NATIVE_RENDERER)
+  // A 3D scene drawn in the screen's shape (wwe2k15_widescreen): shown in that shape.
+  if (!Output::StretchToFill() && !bd::engine::SofdecPlayer::Playing())
+    if (const float aspect = SvrHostAspect(rt); aspect > 0.0f)
+      present_aspect = aspect;
+#endif
   u32 fit_w = swap_w, fit_h = swap_h;
   i32 off_x = 0, off_y = 0;
   Output::ComputeFit(swap_w, swap_h, present_aspect, fit_w, fit_h, off_x,

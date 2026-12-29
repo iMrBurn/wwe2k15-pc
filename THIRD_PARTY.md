@@ -23,6 +23,9 @@ Projects the native renderer comes from:
 - WWE '12 PC by iMrBurn (GPL-3.0): `port/src/reblue` and `port/src/native` (svr_* glue) are its
   native renderer, with WWE 2K15 changes (D3D addresses, device layout, Resolve entry point).
 - nefariousjosiah's SvR 2008/2009/2010 ports (GPL-3.0): the native renderer WWE '12 PC is based on.
+- Kaiko's SvR 2011 PC port ([wwe-svr2011-pc](https://github.com/KaikoClanworth1/wwe-svr2011-pc), MIT), with written
+  permission: the wide-screen camera and HUD method (`native_widescreen`), adapted through WWE '12 PC
+  (`port/src/native/wwe2k15_widescreen.cpp`, `svr_resources.cpp`, `reblue/gpu/hooks/draw.cpp`).
 - Jarrod's WWE 2K14 PC port ([wwe2k14-recomp](https://github.com/Jarrodfeng/wwe2k14-recomp), BSD-3-Clause):
   idea only, no code copied: the job hand-off ordering fix for PCs with few CPU threads
   (`port/src/job_dispatch_fix.cpp`).

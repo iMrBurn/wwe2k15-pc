@@ -53,15 +53,18 @@ u32 D3DDevice_Clear_hook([[maybe_unused]] u32 device, [[maybe_unused]] u32 count
     bd::gpu::SvrNoteGameClear(u32(dev->renderTargetShadow[0]), float(z), stencil);
   // D3D Clear with rects clears only those (guest pixels; the host target is scaled).
   if (count && rects) {
-    const float k = dev ? bd::gpu::SvrSurfaceScale(u32(dev->renderTargetShadow[0])) : 1.0f;
-    const auto sc = [k](i32 v) { return i32(float(v) * k + 0.5f); };
+    float kx = 1.0f, ky = 1.0f;
+    if (dev)
+      bd::gpu::SvrSurfaceScaleXY(u32(dev->renderTargetShadow[0]), kx, ky);
+    const auto sc = [kx](i32 v) { return i32(float(v) * kx + 0.5f); };
+    const auto sc_y = [ky](i32 v) { return i32(float(v) * ky + 0.5f); };
     for (u32 i = 0; i < count && host_rect_count < 8; ++i) {
       const auto *r = bd::mem::try_at<const bd::gpu::D3DRect>(rects + i * 16u);
       if (!r)
         break;
       host_rects[host_rect_count++] =
-          plume::RenderRect{sc(i32(r->left)), sc(i32(r->top)), sc(i32(r->right)),
-                            sc(i32(r->bottom))};
+          plume::RenderRect{sc(i32(r->left)), sc_y(i32(r->top)), sc(i32(r->right)),
+                            sc_y(i32(r->bottom))};
     }
     static u32 rect_clears_logged = 0;
     if (host_rect_count && rect_clears_logged < 8) {
