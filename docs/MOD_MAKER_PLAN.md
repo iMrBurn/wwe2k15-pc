@@ -116,7 +116,7 @@ lines). States: **done** (tried in game), **untested** (coded, not tried in game
 | 13 | Arenas: new slots, VS screen, transition; ports | missing | needs game code and table study |
 | 14 | New superstar (roster slot, FBX, attributes, portraits) | missing | needs a study of 2K15's DLC packages (`dlc\`) and game code |
 | 15 | Moves & entrances: edit, play, preview, add, from other games | missing | motion formats to study; the largest block |
-| 16 | My game discs (other games, their DLC) | missing | needed by 13-15 |
+| 16 | My game discs (other games, their DLC) | untested | My game discs page: Xbox 360 and PS2 images or folders, kept in `modmaker_discs.txt`, open their files (read only); their DLC: missing |
 | 16 | Animations viewer, installed mods in 3D | missing | |
 
 Nothing is marked **no** yet. The one known block is encoding Bink 2 (row 4). Pages 11 to 16 are most of WWE '12's
@@ -157,3 +157,7 @@ BC4/5/6H/7 textures of the PC games are decoded by the graphics card (`gpu_dds.h
 2K17 exist but were not found on this PC: not verified. Missing for the next pass: the `.cak` containers
 (2K20, 2K23+), typing 2K19's entries, sounds inside `.pck`, models and motions.
 
+PS2 (user's request, 2026-12-29: "as on WWE '12"): discs are read (ISO 9660, `.iso` and raw `.bin`), checked on PS2
+discs on this PC that are not wrestling games (no PS2 wrestling disc here). Their textures, models and motions are
+**not** read yet: WWE '12 PC 2.1.0 brings PS2 superstars, but its source for that is newer than the local copies of
+wwe12-pc.

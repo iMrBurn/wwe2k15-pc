@@ -133,18 +133,20 @@ ComPtr<ID3D11ShaderResourceView> Upload(const svrfmt::Image& img) {
 
 #include "superstar_page.h"
 #include "pictures_page.h"
+#include "discs_page.h"
 
 namespace {
 
 // ---------------------------------------------------------------- the window
 
-enum class Page { kHome, kSuperstar, kPictures, kFiles, kMods, kHelp };
+enum class Page { kHome, kSuperstar, kPictures, kFiles, kDiscs, kMods, kHelp };
 
 class App {
  public:
   explicit App(HWND hwnd)
       : hwnd_(hwnd), folders_(FindFolders()), star_(hwnd, folders_, changes_, videos_, status_, copied_),
-        screens_(hwnd, folders_, changes_, status_, copied_) {
+        screens_(hwnd, folders_, changes_, status_, copied_), discs_(hwnd, status_) {
+    discs_.Load(folders_.root / L"modmaker_discs.txt");
     ListFiles();
   }
 
@@ -154,6 +156,7 @@ class App {
                                                   {Page::kSuperstar, T("Catcheur", "Superstar")},
                                                   {Page::kPictures, T("Images du jeu", "Game pictures")},
                                                   {Page::kFiles, T("Fichiers des jeux", "Game files")},
+                                                  {Page::kDiscs, T("Mes disques de jeux", "My game discs")},
                                                   {Page::kMods, T("Mes mods", "My mods")},
                                                   {Page::kHelp, T("Aide", "Help")}};
     for (const auto& [page, label] : pages)
@@ -168,6 +171,12 @@ class App {
       case Page::kSuperstar: star_.Draw(); break;
       case Page::kPictures: screens_.Draw(); break;
       case Page::kFiles: Files(); break;
+      case Page::kDiscs:
+        if (const fs::path at = discs_.Draw(); !at.empty()) {
+          OpenGame(at, mm::U8(at.filename()));
+          page_ = Page::kFiles;
+        }
+        break;
       case Page::kMods: Mods(); break;
       case Page::kHelp: Help(); break;
     }
@@ -314,6 +323,15 @@ class App {
                                "readers are used. LZX: libmspack (LGPL 2.1)."));
   }
 
+  // Another game's folder or disc image, to look into.
+  void OpenGame(const fs::path& at, const std::string& name) {
+    other_ = true;
+    CloseArchive();
+    status_ = source_.Open(at) ? std::string() : T("Rien à lire dans ce jeu.", "Nothing to read in this game.");
+    source_name_ = name;
+    ListFiles();
+  }
+
   // A game to look into: this one (archives can be changed), or another the player owns (read only).
   void Sources() {
     if (ImGui::RadioButton(T("Ce jeu (2K15)", "This game (2K15)"), !other_) && other_) {
@@ -331,16 +349,12 @@ class App {
     ImGui::SameLine();
     if (ImGui::Button(T("Choisir le jeu...", "Choose the game..."))) {
       const fs::path at = PickFile(hwnd_,
-                                   L"Image .iso, default.xex, programme du jeu\0*.iso;default.xex;*.exe\0*.*\0*.*\0",
+                                   L"Image .iso / .bin, default.xex, SYSTEM.CNF, programme du jeu\0"
+                                   L"*.iso;*.bin;default.xex;SYSTEM.CNF;*.exe\0*.*\0*.*\0",
                                    L"", false);
       if (!at.empty()) {
-        CloseArchive();
-        const bool image = _wcsicmp(at.extension().c_str(), L".iso") == 0;
-        status_ = source_.Open(image ? at : at.parent_path())
-                      ? std::string()
-                      : T("Rien à lire dans ce jeu.", "Nothing to read in this game.");
-        source_name_ = mm::U8(image ? at.filename() : at.parent_path().filename());
-        ListFiles();
+        const bool image = _wcsicmp(at.extension().c_str(), L".iso") == 0 || _wcsicmp(at.extension().c_str(), L".bin") == 0;
+        OpenGame(image ? at : at.parent_path(), mm::U8(image ? at.filename() : at.parent_path().filename()));
       }
     }
     if (!source_name_.empty()) {
@@ -770,6 +784,7 @@ class App {
   char media_filter_[64] = {};
   SuperstarPage star_;
   PicturesPage screens_;
+  DiscsPage discs_;
   std::vector<svrmods::Info> mods_;
   std::vector<doctor::Finding> findings_;
   bool mods_listed_ = false, checked_ = false;

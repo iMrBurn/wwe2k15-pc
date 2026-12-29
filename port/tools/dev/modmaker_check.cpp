@@ -375,6 +375,11 @@ int Survey(const fs::path& from) {
     std::printf("cannot read it\n");
     return 1;
   }
+  std::printf("console %s, title %08X %s\n",
+              source.console() == mm::Source::Console::k360   ? "Xbox 360"
+              : source.console() == mm::Source::Console::kPs2 ? "PS2"
+                                                              : "?",
+              source.Title(), source.Ps2Serial().c_str());
   std::map<std::string, size_t> exts, magics, opened, kinds;
   std::vector<const mm::Source::File*> pacs;
   for (const auto& f : source.files()) {
