@@ -1,0 +1,554 @@
+// WWE 2K15 Mod Maker ("WWE 2K15 Mod Maker.exe", next to the game), version 1: look inside the game's archives
+// (.pac), export what is there, replace a texture (or an entry), then put the result in the mods folder or save it
+// as a .svrmod to share (mod_core.h: only the author's own data travels). The game's files are never written.
+//
+// The archive browser follows WWE '12 PC's Mod Maker (pac_page.h), itself based on Kaiko's SvR 2011 Mod Maker
+// (https://github.com/KaikoClanworth1/wwe-svr2011-pc, MIT); svrfmt/ is Kaiko's code.
+
+#define WIN32_LEAN_AND_MEAN
+#define NOMINMAX
+#include <windows.h>
+#include <commdlg.h>
+#include <d3d11.h>
+#include <dxgi.h>
+#include <objbase.h>
+#include <wrl/client.h>
+
+#include <cctype>
+#include <memory>
+#include <unordered_map>
+
+#include "imgui.h"
+#include "imgui_impl_dx11.h"
+#include "imgui_impl_win32.h"
+
+#include "mod_core.h"
+
+extern IMGUI_IMPL_API LRESULT ImGui_ImplWin32_WndProcHandler(HWND, UINT, WPARAM, LPARAM);
+
+using Microsoft::WRL::ComPtr;
+namespace fs = std::filesystem;
+using mm::Bytes;
+
+namespace {
+
+ComPtr<ID3D11Device> g_device;
+ComPtr<ID3D11DeviceContext> g_context;
+ComPtr<IDXGISwapChain> g_swapchain;
+ComPtr<ID3D11RenderTargetView> g_rtv;
+UINT g_resize_w = 0, g_resize_h = 0;
+bool g_fr = false;
+
+const char* T(const char* fr, const char* en) { return g_fr ? fr : en; }
+
+// ---------------------------------------------------------------- folders
+
+struct Folders {
+  fs::path root, game, mods;
+};
+
+fs::path ExeFolder() {
+  wchar_t buf[32768];
+  const DWORD n = GetModuleFileNameW(nullptr, buf, DWORD(std::size(buf)));
+  return fs::path(std::wstring(buf, n)).parent_path();
+}
+
+// The game folder the launcher uses (launcher-settings.txt, first line), else game\ beside the exe.
+Folders FindFolders() {
+  Folders f;
+  f.root = ExeFolder();
+  f.mods = f.root / L"mods";
+  std::error_code ec;
+  std::ifstream in(f.root / L"launcher-settings.txt", std::ios::binary);
+  std::string line;
+  if (std::getline(in, line)) {
+    while (!line.empty() && (line.back() == '\r' || line.back() == '\n')) line.pop_back();
+    const fs::path p = mm::FromU8(line);
+    if (!line.empty() && fs::is_directory(p / L"pac", ec)) f.game = p;
+  }
+  if (f.game.empty() && fs::is_directory(f.root / L"game" / L"pac", ec)) f.game = f.root / L"game";
+  return f;
+}
+
+fs::path PickFile(HWND owner, const wchar_t* filter, const std::wstring& suggested, bool save,
+                  const wchar_t* ext = nullptr) {
+  wchar_t path[2048]{};
+  wcsncpy_s(path, suggested.c_str(), _TRUNCATE);
+  OPENFILENAMEW of{};
+  of.lStructSize = sizeof(of);
+  of.hwndOwner = owner;
+  of.lpstrFilter = filter;
+  of.lpstrFile = path;
+  of.nMaxFile = DWORD(std::size(path));
+  of.lpstrDefExt = ext;
+  of.Flags = OFN_NOCHANGEDIR | (save ? OFN_OVERWRITEPROMPT : OFN_FILEMUSTEXIST);
+  const BOOL ok = save ? GetSaveFileNameW(&of) : GetOpenFileNameW(&of);
+  return ok ? fs::path(path) : fs::path();
+}
+
+std::wstring SafeName(const std::string& s) {
+  std::wstring w;
+  for (const unsigned char c : s) w += std::isalnum(c) ? wchar_t(c) : L'_';
+  return w.empty() ? L"mod" : w;
+}
+
+std::string Human(size_t b) {
+  char s[32];
+  if (b >= (1u << 20)) snprintf(s, sizeof(s), "%.1f MB", b / 1048576.0);
+  else if (b >= 1024) snprintf(s, sizeof(s), "%.1f KB", b / 1024.0);
+  else snprintf(s, sizeof(s), "%zu B", b);
+  return s;
+}
+
+// ---------------------------------------------------------------- the window's one page
+
+class App {
+ public:
+  explicit App(HWND hwnd) : hwnd_(hwnd), folders_(FindFolders()) { ListFiles(); }
+
+  void Draw() {
+    Toolbar();
+    if (!status_.empty()) ImGui::TextWrapped("%s", status_.c_str());
+    if (!changes_.empty()) ChangesPanel();
+    if (!archive_) return;
+    ImGui::Text("%s  (%s, %s)%s", pac_.c_str(), archive_->format.c_str(), Human(archive_->original.size()).c_str(),
+                modded_ ? T("  - version du mod", "  - modded version") : "");
+    const float tree_w = std::max(320.0f, ImGui::GetContentRegionAvail().x * 0.42f);
+    ImGui::BeginChild("tree", ImVec2(tree_w, 0), ImGuiChildFlags_Borders);
+    Tree(archive_->root, "");
+    ImGui::EndChild();
+    ImGui::SameLine();
+    ImGui::BeginChild("details", ImVec2(0, 0), ImGuiChildFlags_Borders);
+    Details();
+    ImGui::EndChild();
+  }
+
+ private:
+  struct Picture {
+    std::string name, info;
+    Bytes dds;
+    ComPtr<ID3D11ShaderResourceView> view;
+    int w = 0, h = 0, index = -1;  // index in a texture bundle, -1: the entry itself
+  };
+
+  void ListFiles() {
+    files_.clear();
+    if (folders_.game.empty()) return;
+    std::error_code ec;
+    for (fs::recursive_directory_iterator it(folders_.game / L"pac", ec), end; !ec && it != end; it.increment(ec))
+      if (it->is_regular_file(ec) && _wcsicmp(it->path().extension().c_str(), L".pac") == 0)
+        files_.push_back(mm::U8(it->path().lexically_relative(folders_.game)));
+    std::sort(files_.begin(), files_.end());
+  }
+
+  void Toolbar() {
+    if (folders_.game.empty()) {
+      ImGui::TextWrapped("%s", T("Jeu introuvable. Placez le Mod Maker à côté du jeu et choisissez votre dossier de "
+                                 "jeu dans le launcher (les images .iso ne sont pas encore lues ici).",
+                                 "Game not found. Keep the Mod Maker next to the game and choose your game folder in "
+                                 "the launcher (.iso images are not read here yet)."));
+      return;
+    }
+    ImGui::SetNextItemWidth(340);
+    if (ImGui::BeginCombo("##pac", pac_.empty() ? T("Ouvrir une archive du jeu...", "Open a game archive...")
+                                                : pac_.c_str(), ImGuiComboFlags_HeightLargest)) {
+      ImGui::InputTextWithHint("##filter", T("Chercher", "Search"), filter_, sizeof(filter_));
+      for (const auto& f : files_)
+        if (f.find(filter_) != std::string::npos && ImGui::Selectable(f.c_str(), f == pac_)) Open(f);
+      ImGui::EndCombo();
+    }
+    ImGui::SameLine();
+    if (ImGui::Button(T("Installer un mod (.svrmod)...", "Install a mod (.svrmod)..."))) InstallMod();
+    ImGui::SameLine();
+    std::error_code ec;
+    ImGui::BeginDisabled(!archive_ || !fs::exists(folders_.mods / mm::FromU8(pac_), ec));
+    if (ImGui::Button(T("Remettre l'archive d'origine", "Back to the original archive"))) ImGui::OpenPopup("revert");
+    ImGui::EndDisabled();
+    if (ImGui::BeginPopupModal("revert", nullptr, ImGuiWindowFlags_AlwaysAutoResize)) {
+      ImGui::Text("%s mods/%s", T("Supprimer", "Delete"), pac_.c_str());
+      ImGui::TextUnformatted(T("Tous les mods installés sur cette archive seront retirés.",
+                               "Every mod installed on this archive will be removed."));
+      if (ImGui::Button(T("Supprimer", "Delete"))) {
+        std::error_code rec;
+        fs::remove(folders_.mods / mm::FromU8(pac_), rec);
+        status_ = rec ? T("Suppression impossible (le jeu tourne ?).", "Could not delete it (is the game running?).")
+                      : T("Archive d'origine rétablie.", "Original archive restored.");
+        Open(std::string(pac_), true);
+        ImGui::CloseCurrentPopup();
+      }
+      ImGui::SameLine();
+      if (ImGui::Button(T("Annuler", "Cancel"))) ImGui::CloseCurrentPopup();
+      ImGui::EndPopup();
+    }
+  }
+
+  // Changes not saved yet stay (a mod may change several archives): they are shown again here.
+  void Open(const std::string& pac, bool keep_status = false) {
+    archive_.reset();
+    selected_.clear();
+    pictures_.clear();
+    containers_.clear();
+    if (!keep_status) status_.clear();
+    pac_ = pac;
+    const fs::path from = mm::Current(folders_.game, folders_.mods, pac);
+    modded_ = from != folders_.game / mm::FromU8(pac);
+    Bytes file;
+    auto a = std::make_unique<svrfmt::Archive>();
+    std::string why;
+    if (!mm::ReadAll(from, file) || !svrfmt::ArchiveOpen(file, *a, &why)) {
+      status_ = std::string(T("Archive illisible : ", "Unreadable archive: ")) + pac + " " + why;
+      return;
+    }
+    archive_ = std::move(a);
+    for (const auto& change : changes_)
+      if (change.pac == pac)
+        if (const std::string e = mm::Apply(*archive_, change); !e.empty()) status_ = e;
+  }
+
+  static bool LooksLikeContainer(const svrfmt::ArcNode& n) {
+    const std::string k = svrfmt::ArchiveKindOf(n);
+    return k == "PACH" || k == "EPAC" || k == "EPK8" || k == "SHDC" || k == "HSPC";
+  }
+
+  void Tree(svrfmt::ArcNode& n, const std::string& path) {
+    for (size_t i = 0; i < n.kids.size(); ++i) {
+      svrfmt::ArcNode& k = n.kids[i];
+      const std::string here = path.empty() ? std::to_string(i) : path + "/" + std::to_string(i);
+      ImGui::PushID(int(i));
+      // Looked up once: finding out unpacks the entry, too slow to do every frame.
+      auto known = containers_.find(here);
+      if (known == containers_.end())
+        known = containers_.emplace(here, k.kind != svrfmt::ArcKind::Leaf || (!k.parsed && LooksLikeContainer(k))).first;
+      const bool container = known->second;
+      ImGuiTreeNodeFlags flags = ImGuiTreeNodeFlags_OpenOnArrow | ImGuiTreeNodeFlags_SpanAvailWidth;
+      if (!container) flags |= ImGuiTreeNodeFlags_Leaf | ImGuiTreeNodeFlags_NoTreePushOnOpen;
+      if (selected_ == here) flags |= ImGuiTreeNodeFlags_Selected;
+      const bool open = ImGui::TreeNodeEx("n", flags, "%s   %s", mm::Label(k).c_str(), Human(k.stored.size()).c_str());
+      if (ImGui::IsItemClicked() && !ImGui::IsItemToggledOpen()) Select(here);
+      if (container && open) {
+        if (!k.parsed) svrfmt::ArchiveExpand(k);
+        Tree(k, here);
+        ImGui::TreePop();
+      }
+      ImGui::PopID();
+    }
+  }
+
+  void Select(const std::string& path) {
+    selected_ = path;
+    pictures_.clear();
+    text_.clear();
+    svrfmt::ArcNode* n = mm::Find(*archive_, path);
+    if (!n) return;
+    label_ = mm::Label(*n);
+    data_ = svrfmt::ArchiveData(*n);
+    kind_ = svrfmt::ArchiveKindOf(*n);
+    container_ = n->kind != svrfmt::ArcKind::Leaf || LooksLikeContainer(*n);
+    if (kind_ == "DDS") {
+      AddPicture(label_, data_, -1);
+    } else if (kind_ == "textures") {
+      std::vector<svrfmt::BundleTexture> list;
+      if (svrfmt::BundleRead(data_, list))
+        for (size_t i = 0; i < list.size(); ++i) AddPicture(list[i].name, list[i].data, int(i));
+    } else if (kind_ == "text") {
+      text_.assign(data_.begin(), data_.begin() + std::min<size_t>(data_.size(), 64 * 1024));
+    }
+  }
+
+  void AddPicture(const std::string& name, const Bytes& dds, int index) {
+    Picture p;
+    p.name = name;
+    p.dds = dds;
+    p.index = index;
+    svrfmt::DdsInfo info;
+    if (svrfmt::DdsInfoOf(dds, info)) {
+      static const char* formats[] = {"DXT1", "DXT3", "DXT5", "ARGB", "?", "ARGB 4444"};
+      p.info = std::to_string(info.w) + " x " + std::to_string(info.h) + "  " + formats[int(info.format)];
+    }
+    svrfmt::Image img;
+    if (svrfmt::DdsDecode(dds, img) && img.w > 0) {
+      D3D11_TEXTURE2D_DESC td{};
+      td.Width = UINT(img.w);
+      td.Height = UINT(img.h);
+      td.MipLevels = 1;
+      td.ArraySize = 1;
+      td.Format = DXGI_FORMAT_R8G8B8A8_UNORM;
+      td.SampleDesc.Count = 1;
+      td.BindFlags = D3D11_BIND_SHADER_RESOURCE;
+      const D3D11_SUBRESOURCE_DATA init{img.rgba.data(), UINT(img.w * 4), 0};
+      ComPtr<ID3D11Texture2D> t;
+      if (SUCCEEDED(g_device->CreateTexture2D(&td, &init, &t)))
+        g_device->CreateShaderResourceView(t.Get(), nullptr, &p.view);
+      p.w = img.w;
+      p.h = img.h;
+    }
+    pictures_.push_back(std::move(p));
+  }
+
+  void Export(const std::string& name, const Bytes& data, const wchar_t* ext) {
+    const fs::path to = PickFile(hwnd_, L"*.*\0*.*\0", SafeName(name) + ext, true);
+    if (to.empty()) return;
+    status_ = mm::WriteAll(to, data) ? T("Exporté.", "Exported.") : T("Échec de l'export.", "Export failed.");
+  }
+
+  // The new data for the selected entry (or one of its pictures), shown at once and remembered for the mod.
+  void Replace(int picture, const Bytes& old) {
+    const fs::path from =
+        picture >= 0 || kind_ == "DDS"
+            ? PickFile(hwnd_, L"PNG, JPG, BMP, DDS\0*.png;*.jpg;*.jpeg;*.bmp;*.dds\0", L"", false)
+            : PickFile(hwnd_, L"*.*\0*.*\0", L"", false);
+    if (from.empty()) return;
+    mm::Change c{pac_, selected_, label_, picture, {}};
+    std::string why;
+    if (picture >= 0 || kind_ == "DDS") why = mm::MakeDds(old, from, c.data);
+    else if (!mm::ReadAll(from, c.data)) why = "can't read the file";
+    if (why.empty()) why = mm::Apply(*archive_, c);
+    if (!why.empty()) {
+      status_ = why;
+      return;
+    }
+    const auto same = std::find_if(changes_.begin(), changes_.end(), [&](const mm::Change& x) {
+      return x.pac == c.pac && x.node == c.node && x.picture == c.picture;
+    });
+    if (same != changes_.end()) *same = std::move(c);
+    else changes_.push_back(std::move(c));
+    status_ = T("Remplacé (pas encore dans le jeu).", "Replaced (not in the game yet).");
+    containers_.clear();
+    Select(std::string(selected_));
+  }
+
+  void Details() {
+    if (selected_.empty()) {
+      ImGui::TextDisabled("%s", T("Choisissez une entrée à gauche.", "Choose an entry on the left."));
+      return;
+    }
+    ImGui::Text("%s", label_.c_str());
+    ImGui::TextDisabled("%s  -  %s", kind_.c_str(), Human(data_.size()).c_str());
+    int replace = -2;  // -2: nothing; -1: the entry; 0+: a picture of the list
+    Bytes old;
+    if (ImGui::Button(T("Exporter...", "Export...")))
+      Export(pac_ + "_" + label_, data_, kind_ == "DDS" ? L".dds" : kind_ == "text" ? L".txt" : L".bin");
+    if (!container_ && kind_ != "textures") {
+      ImGui::SameLine();
+      if (ImGui::Button(T("Remplacer...", "Replace..."))) replace = -1, old = data_;
+    }
+    ImGui::Separator();
+    for (size_t i = 0; i < pictures_.size(); ++i) {
+      Picture& p = pictures_[i];
+      ImGui::PushID(int(i));
+      ImGui::Text("%s  %s", p.name.c_str(), p.info.c_str());
+      if (p.index >= 0) {
+        ImGui::SameLine();
+        if (ImGui::SmallButton(T("Exporter", "Export"))) Export(p.name, p.dds, L".dds");
+        ImGui::SameLine();
+        if (ImGui::SmallButton(T("Remplacer", "Replace"))) replace = p.index, old = p.dds;
+      }
+      if (p.view) {
+        const float scale = std::min(1.0f, std::min(ImGui::GetContentRegionAvail().x, 512.0f) / float(p.w));
+        ImGui::Image((ImTextureID)reinterpret_cast<intptr_t>(p.view.Get()), ImVec2(p.w * scale, p.h * scale));
+      } else {
+        ImGui::TextDisabled("%s", T("(aperçu impossible)", "(no preview)"));
+      }
+      ImGui::PopID();
+    }
+    if (!text_.empty()) ImGui::TextUnformatted(text_.c_str(), text_.c_str() + text_.size());
+    if (replace != -2) Replace(replace, old);  // (after the list: replacing rebuilds it)
+  }
+
+  void ChangesPanel() {
+    ImGui::SeparatorText(T("Changements", "Changes"));
+    for (const auto& c : changes_)
+      ImGui::BulletText("%s : %s%s", c.pac.c_str(), c.label.c_str(),
+                        c.picture >= 0 ? (" #" + std::to_string(c.picture)).c_str() : "");
+    if (archive_ && archive_->xcompress)
+      ImGui::TextDisabled("%s", T("Archive compressée : sa réécriture n'est pas encore confirmée en jeu.",
+                                  "Compressed archive: writing it back is not confirmed in game yet."));
+    ImGui::SetNextItemWidth(220);
+    ImGui::InputTextWithHint("##name", T("Nom du mod", "Mod name"), name_, sizeof(name_));
+    ImGui::SameLine();
+    ImGui::SetNextItemWidth(160);
+    ImGui::InputTextWithHint("##author", T("Auteur (facultatif)", "Author (optional)"), author_, sizeof(author_));
+    if (ImGui::Button(T("Mettre dans le jeu (dossier mods)", "Put in the game (mods folder)"))) {
+      const std::string why = mm::Install(folders_.game, folders_.mods, changes_);
+      if (why.empty()) {
+        status_ = T("Fait. Relancez le jeu pour voir le changement.", "Done. Restart the game to see the change.");
+        Open(std::string(pac_), true);
+      } else {
+        status_ = why;
+      }
+    }
+    ImGui::SameLine();
+    ImGui::BeginDisabled(!name_[0]);
+    if (ImGui::Button(T("Enregistrer en .svrmod...", "Save as .svrmod..."))) SaveMod();
+    ImGui::EndDisabled();
+    ImGui::SameLine();
+    if (ImGui::Button(T("Tout annuler", "Undo all"))) {
+      changes_.clear();
+      Open(std::string(pac_));
+    }
+    ImGui::Separator();
+  }
+
+  void SaveMod() {
+    mm::Mod m;
+    m.name = name_;
+    m.author = author_;
+    m.version = "1.0";
+    for (const unsigned char c : m.name) m.id += std::isalnum(c) ? char(std::tolower(c)) : '_';
+    m.changes = changes_;
+    // Checked first: a mod that can't be installed isn't worth saving.
+    std::map<std::string, std::vector<mm::Change>> by_pac;
+    for (const auto& c : changes_) by_pac[c.pac].push_back(c);
+    for (const auto& [pac, list] : by_pac) {
+      Bytes current, out;
+      if (!mm::ReadAll(mm::Current(folders_.game, folders_.mods, pac), current)) {
+        status_ = T("Lecture impossible.", "Could not read the archive.");
+        return;
+      }
+      if (const std::string why = mm::Build(current, list, out); !why.empty()) {
+        status_ = pac + ": " + why;
+        return;
+      }
+    }
+    const fs::path to = PickFile(hwnd_, L"Mods (*.svrmod)\0*.svrmod\0", SafeName(m.name), true, L"svrmod");
+    if (to.empty()) return;
+    status_ = mm::WriteAll(to, mm::WriteMod(m)) ? T("Mod enregistré.", "Mod saved.")
+                                                : T("Écriture impossible.", "Could not write it.");
+  }
+
+  void InstallMod() {
+    const fs::path from = PickFile(hwnd_, L"Mods (*.svrmod)\0*.svrmod\0", L"", false);
+    if (from.empty()) return;
+    Bytes zip;
+    mm::Mod m;
+    std::string why = mm::ReadAll(from, zip) ? mm::ReadMod(zip, m) : "can't read the file";
+    if (why.empty()) why = mm::Install(folders_.game, folders_.mods, m.changes);
+    status_ = why.empty() ? std::string(T("Mod installé : ", "Mod installed: ")) + m.name : why;
+    if (why.empty() && archive_) Open(std::string(pac_), true);
+  }
+
+  HWND hwnd_;
+  Folders folders_;
+  std::vector<std::string> files_;
+  std::unique_ptr<svrfmt::Archive> archive_;
+  std::vector<mm::Change> changes_;
+  std::vector<Picture> pictures_;
+  std::string pac_, selected_, label_, kind_, text_, status_;
+  Bytes data_;
+  std::unordered_map<std::string, bool> containers_;  // by node path
+  bool modded_ = false, container_ = false;
+  char filter_[64] = {}, name_[64] = {}, author_[64] = {};
+};
+
+// ---------------------------------------------------------------- window
+
+void MakeTarget() {
+  ComPtr<ID3D11Texture2D> back;
+  g_swapchain->GetBuffer(0, IID_PPV_ARGS(&back));
+  if (back) g_device->CreateRenderTargetView(back.Get(), nullptr, &g_rtv);
+}
+
+bool MakeDevice(HWND hwnd) {
+  DXGI_SWAP_CHAIN_DESC sd{};
+  sd.BufferCount = 2;
+  sd.BufferDesc.Format = DXGI_FORMAT_R8G8B8A8_UNORM;
+  sd.BufferUsage = DXGI_USAGE_RENDER_TARGET_OUTPUT;
+  sd.OutputWindow = hwnd;
+  sd.SampleDesc.Count = 1;
+  sd.Windowed = TRUE;
+  sd.SwapEffect = DXGI_SWAP_EFFECT_DISCARD;
+  const D3D_FEATURE_LEVEL levels[] = {D3D_FEATURE_LEVEL_11_0, D3D_FEATURE_LEVEL_10_0};
+  for (const D3D_DRIVER_TYPE type : {D3D_DRIVER_TYPE_HARDWARE, D3D_DRIVER_TYPE_WARP})
+    if (SUCCEEDED(D3D11CreateDeviceAndSwapChain(nullptr, type, nullptr, 0, levels, 2, D3D11_SDK_VERSION, &sd,
+                                                &g_swapchain, &g_device, nullptr, &g_context))) {
+      MakeTarget();
+      return true;
+    }
+  return false;
+}
+
+LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM w, LPARAM l) {
+  if (ImGui_ImplWin32_WndProcHandler(hwnd, msg, w, l)) return 1;
+  if (msg == WM_SIZE && w != SIZE_MINIMIZED) {
+    g_resize_w = LOWORD(l);
+    g_resize_h = HIWORD(l);
+    return 0;
+  }
+  if (msg == WM_DESTROY) {
+    PostQuitMessage(0);
+    return 0;
+  }
+  return DefWindowProcW(hwnd, msg, w, l);
+}
+
+}  // namespace
+
+int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int) {
+  CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED);
+  g_fr = PRIMARYLANGID(GetUserDefaultUILanguage()) == LANG_FRENCH;
+  WNDCLASSEXW wc{sizeof(wc), CS_CLASSDC, WndProc};
+  wc.hInstance = instance;
+  wc.hIcon = LoadIconW(instance, MAKEINTRESOURCEW(1));
+  wc.hCursor = LoadCursorW(nullptr, MAKEINTRESOURCEW(32512));  // the arrow
+  wc.lpszClassName = L"WWE2K15ModMaker";
+  RegisterClassExW(&wc);
+  const HWND hwnd = CreateWindowExW(0, wc.lpszClassName, L"WWE 2K15 Mod Maker", WS_OVERLAPPEDWINDOW, CW_USEDEFAULT,
+                                    CW_USEDEFAULT, 1280, 800, nullptr, nullptr, instance, nullptr);
+  if (!hwnd || !MakeDevice(hwnd)) {
+    MessageBoxW(hwnd, L"Direct3D 11 is not available.", L"WWE 2K15 Mod Maker", MB_ICONERROR);
+    return 1;
+  }
+  ShowWindow(hwnd, SW_SHOWDEFAULT);
+  IMGUI_CHECKVERSION();
+  ImGui::CreateContext();
+  ImGui::StyleColorsDark();
+  ImGuiIO& io = ImGui::GetIO();
+  io.IniFilename = nullptr;
+  std::error_code ec;
+  if (fs::exists(L"C:\\Windows\\Fonts\\segoeui.ttf", ec))
+    io.Fonts->AddFontFromFileTTF("C:\\Windows\\Fonts\\segoeui.ttf", 18.0f);
+  ImGui_ImplWin32_Init(hwnd);
+  ImGui_ImplDX11_Init(g_device.Get(), g_context.Get());
+  {
+    App app(hwnd);
+    for (bool done = false; !done;) {
+      MSG msg;
+      while (PeekMessageW(&msg, nullptr, 0, 0, PM_REMOVE)) {
+        TranslateMessage(&msg);
+        DispatchMessageW(&msg);
+        if (msg.message == WM_QUIT) done = true;
+      }
+      if (done) break;
+      if (IsIconic(hwnd)) {
+        Sleep(100);
+        continue;
+      }
+      if (g_resize_w && g_resize_h) {
+        g_rtv.Reset();
+        g_swapchain->ResizeBuffers(0, g_resize_w, g_resize_h, DXGI_FORMAT_UNKNOWN, 0);
+        g_resize_w = g_resize_h = 0;
+        MakeTarget();
+      }
+      ImGui_ImplDX11_NewFrame();
+      ImGui_ImplWin32_NewFrame();
+      ImGui::NewFrame();
+      const ImGuiViewport* view = ImGui::GetMainViewport();
+      ImGui::SetNextWindowPos(view->WorkPos);
+      ImGui::SetNextWindowSize(view->WorkSize);
+      ImGui::Begin("##main", nullptr, ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_NoMove);
+      app.Draw();
+      ImGui::End();
+      ImGui::Render();
+      const float back[] = {0.035f, 0.035f, 0.04f, 1.0f};
+      g_context->OMSetRenderTargets(1, g_rtv.GetAddressOf(), nullptr);
+      g_context->ClearRenderTargetView(g_rtv.Get(), back);
+      ImGui_ImplDX11_RenderDrawData(ImGui::GetDrawData());
+      g_swapchain->Present(1, 0);
+    }
+  }
+  ImGui_ImplDX11_Shutdown();
+  ImGui_ImplWin32_Shutdown();
+  ImGui::DestroyContext();
+  CoUninitialize();
+  return 0;
+}

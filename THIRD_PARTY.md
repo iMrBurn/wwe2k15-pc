@@ -14,6 +14,8 @@ is included in this repository or in its releases.
 | [DirectX Shader Compiler](https://github.com/microsoft/DirectXShaderCompiler) | `dxcompiler.dll`, shipped beside `wwe2k15_native.exe`: HLSL to SPIR-V on the player's PC | University of Illinois/NCSA license (`port/third_party/licenses/DXC-LICENSE.txt`, third-party notices in `DXC-ThirdPartyNotices.txt`, both from the official repository and shipped with it) |
 | smol-v, xxHash, fmt | SPIR-V packing, shader hashes, text formatting (XenosRecomp's copies) | MIT, BSD 2-Clause, MIT (`port/third_party/licenses`) |
 | zstd (`port/third_party/reblue_thirdparty/zstd`) | shader cache decompression | BSD 3-Clause / GPL-2.0 dual |
+| Kaiko's SvR 2011 PC port ([wwe-svr2011-pc](https://github.com/KaikoClanworth1/wwe-svr2011-pc)), Mod Maker `svrfmt/` readers, taken through WWE '12 PC | `port/src/modmaker` (game archive formats) | MIT (`port/third_party/licenses/SvR2011-ModMaker-Kaiko-MIT.txt`) |
+| libmspack LZX reader (the SDK's copy) | Mod Maker: reads the XCTD-compressed archives | LGPL 2.1 |
 | Licenses in `port/third_party/licenses` | disruptorplus, renderdoc_app (re:Blue dependencies) | see the files |
 
 Projects the native renderer comes from:

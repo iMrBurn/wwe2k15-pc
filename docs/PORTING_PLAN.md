@@ -1409,6 +1409,31 @@ and the plane layout (Y/cR/cB pointers and pitches). Next step needs the game: a
 the same change risky (saves). Not studied further offline; next step is to find the slot array in memory with two
 saves that differ by one logo. Do it on a copy of the save only.
 
+## 2026-12-29 (Mods) Mod Maker v1 written (not compiled), logo slots (L) studied
+
+**Mod Maker v1** (`port/src/modmaker/`, CMake option `WWE2K15_MODMAKER`, OFF by default; written offline, **never
+compiled or run**). `svrfmt/` + `bpe_like.h` are copies from WWE '12 PC (Kaiko's readers, MIT, checked in his
+repository; licence in `port/third_party/licenses`); `mod_core.h` and `modmaker.cpp` are ours. It lists the game's
+`pac\` archives (XCTD decoded with libmspack's lzxd), shows a tree, previews DDS and texture lists, exports, replaces
+a texture from PNG/JPG/DDS (same size, format and mip count) or any leaf entry, then writes `mods\pac\...` or a
+`.svrmod`. A `.svrmod` holds only the author's new data and where it goes (`type=patch`); installing rebuilds the
+player's own archive (so no game data travels; this replaces the plan's `files/` idea). Entries are written over the
+original in place and may not grow (plist360.arc lists each entry's sector and size).
+To try with the build slot: configure with `-DWWE2K15_MODMAKER=ON`; (1) browse, (2) replace one menu picture in an
+uncompressed archive (`pac\menu\menu.pac`), look in game, (3) same in a compressed one (`game2dHD.pac`): it is
+written back with stored XCTD chunks, which the game may or may not read (fallback to try: a plain EPK8).
+Not done: `.iso` games, titantron/music per superstar, launcher Mods page for `.svrmod`, packaging.
+
+**Logo slots (L).** 2K15 does have `00000001\00PaintTool.pt\SaveData.Dat` (this corrects the 2026-10-27 note). Read
+from the save made by the logo tests: 4 `ZLIB` blocks of 1,644,043 bytes = 12-byte header + **20 records of 0x50468
+bytes** (w, h at +0x40/+0x44, pixels at +0x48; total 6,576,172 = 0x64582C). In TU4 the record size appears in 29
+functions, the total in 20, the count 20 is a literal in loops (e.g. `sub_8327F408`), pages are `page * 10`
+(`sub_82911138`) and `sub_832A0538` sums the data (checksum). Going to 100 in place = 33 MB buffers, every one of
+those sites, the UI pages and the file format: not advised (breaks saves).
+Cheaper route to 100: **5 banks of 20**, swapping the `00PaintTool.pt` folder (launcher SAVES page or F10, game at the
+main menu), no game code touched. Open question to test first: does an attire that uses a logo keep its own copy, or
+the slot number (then banks would change its picture)?
+
 ## 2027 (Launcher): roadmap 1.0, items C, D (coded), A, B (studied)
 
 - C (10 slots, export / import) and D (Xbox 360 saves): `port/src/launcher/save_archive.h` and `saves_ui.inl`

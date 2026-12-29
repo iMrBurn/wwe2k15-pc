@@ -41,7 +41,7 @@ set(WWE2K15_SOURCES
     src/text_hook.cpp
     src/text_entry_kbd.cpp
     src/crash_guards.cpp
-    src/match_rules_probe.cpp
+    src/match_rules.cpp
     src/job_dispatch_fix.cpp
     src/logo_import.cpp
     src/custom_music.cpp
@@ -75,7 +75,7 @@ if(WWE2K15_NATIVE_RENDERER)
         src/text_hook.cpp
         src/text_entry_kbd.cpp
         src/crash_guards.cpp
-        src/match_rules_probe.cpp
+        src/match_rules.cpp
         src/job_dispatch_fix.cpp
         src/logo_import.cpp
         src/custom_music.cpp
@@ -155,6 +155,36 @@ if(WIN32)
     file(STRINGS "${CMAKE_CURRENT_SOURCE_DIR}/../VERSION" WWE2K15_VERSION LIMIT_COUNT 1)
     target_compile_definitions(wwe2k15_launcher PRIVATE WWE2K15_VERSION="${WWE2K15_VERSION}")
     add_dependencies(wwe2k15 wwe2k15_launcher)
+endif()
+
+# Mod Maker ("WWE 2K15 Mod Maker.exe", next to the game): looks inside the game's .pac archives, replaces
+# textures, makes and installs mods (src/modmaker). Opt-in until it has been tried.
+option(WWE2K15_MODMAKER "Also build the Mod Maker" OFF)
+if(WIN32 AND WWE2K15_MODMAKER)
+    enable_language(C)
+    # libmspack's LZX reader (LGPL 2.1), the SDK's copy: the game's archives are XCTD-compressed.
+    set(WWE2K15_MSPACK_DIR "${REXSDK_DIR}/thirdparty/libmspack/cabextract/mspack")
+    add_executable(wwe2k15_modmaker WIN32
+        src/modmaker/modmaker.cpp
+        src/modmaker/svrfmt/archive.cpp
+        src/modmaker/svrfmt/pac.cpp
+        src/modmaker/svrfmt/texture.cpp
+        src/modmaker/svrfmt/xcompress.cpp
+        "${WWE2K15_MSPACK_DIR}/lzxd.c"
+        "${WWE2K15_IMGUI_DIR}/imgui.cpp"
+        "${WWE2K15_IMGUI_DIR}/imgui_draw.cpp"
+        "${WWE2K15_IMGUI_DIR}/imgui_tables.cpp"
+        "${WWE2K15_IMGUI_DIR}/imgui_widgets.cpp"
+        "${WWE2K15_IMGUI_DIR}/backends/imgui_impl_win32.cpp"
+        "${WWE2K15_IMGUI_DIR}/backends/imgui_impl_dx11.cpp"
+        res/wwe2k15.rc
+        res/utf8.manifest)
+    target_include_directories(wwe2k15_modmaker PRIVATE src/modmaker "${WWE2K15_MSPACK_DIR}"
+        "${WWE2K15_IMGUI_DIR}" "${WWE2K15_IMGUI_DIR}/backends")
+    # svrfmt reads "ZLIB" entries with the launcher's inflate.
+    target_compile_definitions(wwe2k15_modmaker PRIVATE SVRFMT_INFLATE)
+    target_link_libraries(wwe2k15_modmaker PRIVATE d3d11 dxgi d3dcompiler comdlg32 ole32 shell32 windowscodecs)
+    set_target_properties(wwe2k15_modmaker PROPERTIES OUTPUT_NAME "WWE 2K15 Mod Maker")
 endif()
 
 # Optional D3D call census for identifying WWE 2K15's title-specific XDK entry points.
