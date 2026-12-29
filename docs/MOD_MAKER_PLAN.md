@@ -157,7 +157,8 @@ BC4/5/6H/7 textures of the PC games are decoded by the graphics card (`gpu_dds.h
 2K17 exist but were not found on this PC: not verified. Missing for the next pass: the `.cak` containers
 (2K20, 2K23+), typing 2K19's entries, sounds inside `.pck`, models and motions.
 
-PS2 (user's request, 2026-12-29: "as on WWE '12"): discs are read (ISO 9660, `.iso` and raw `.bin`), checked on PS2
-discs on this PC that are not wrestling games (no PS2 wrestling disc here). Their textures, models and motions are
-**not** read yet: WWE '12 PC 2.1.0 brings PS2 superstars, but its source for that is newer than the local copies of
-wwe12-pc.
+PS2 (user's request, 2026-12-29: "as on WWE '12"): discs are read (ISO 9660, `.iso` and raw `.bin`). PS2 superstars
+page: the SmackDown discs' superstars by name (Just Bring It to SvR 2011), each attire's pictures to copy or save
+(`ps2_disc.h`, vendored from WWE '12 PC 2.1.0, itself from Kaiko's tools, MIT). **Not tried on a wrestling disc**:
+none on this PC (`modmaker_check --ps2 <disc>` checks one). Still to take from WWE '12: their entrance themes and
+movies, arenas, and turning a PS2 superstar into a 2K15 one (needs the 2K15 model format, row 11).

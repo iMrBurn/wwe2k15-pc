@@ -1,6 +1,7 @@
 // Offline check of the Mod Maker's archive code (src/modmaker) and of the launcher's .svrmod install against a
 // real game folder, which is only read. Everything written goes under <work>.
 //   modmaker_check <game> <work> [pac/... to check in depth]...
+//   modmaker_check --ps2 <PS2 disc or folder>        (its superstars and the first one's pictures)
 //   modmaker_check --survey <folder or .iso>         (another game, nothing written)
 //   modmaker_check <game> <work> --sheet pac/... first count   (contact sheet PNG of its big pictures)
 //   modmaker_check <game> <work> --media 139         (a superstar's media: change, install, switch off)
@@ -14,6 +15,7 @@
 #include "../../src/modmaker/doctor.h"
 #include "../../src/modmaker/gpu_dds.h"
 #include "../../src/modmaker/media.h"
+#include "../../src/modmaker/ps2_disc.h"
 #include "../../src/modmaker/mod_core.h"
 #include "../../src/modmaker/source.h"
 
@@ -526,7 +528,32 @@ int Sheet(const fs::path& game, const fs::path& work, const std::wstring& pac, i
                             sheet) ? 0 : 1;
 }
 
+int Ps2(const fs::path& from) {
+  mm::Source source;
+  const ps2_star::Ps2Game* game = source.Open(from) ? ps2_star::GameOf(source.Ps2Serial()) : nullptr;
+  if (!game) {
+    std::printf("not a listed PS2 SmackDown disc\n");
+    return 1;
+  }
+  ps2_star::Game g;
+  std::string why;
+  if (!g.Open(source, &why)) {
+    std::printf("%s\n", why.c_str());
+    return 1;
+  }
+  const auto roster = ps2_star::Roster(g, game->title, ps2_star::Names(source, game->title));
+  std::printf("%s: %zu superstars\n", game->name, roster.size());
+  for (const auto& s : roster) std::printf("  %s (%zu attires)\n", s.name.c_str(), s.models.size());
+  ps2_star::Yobj body;
+  std::vector<ps2_star::Yobj> parts;
+  std::map<std::string, svrfmt::Image> textures;
+  if (!roster.empty() && g.Model(roster[0].models[0], body, parts, textures, &why))
+    for (const auto& [name, img] : textures) std::printf("  picture %s %dx%d\n", name.c_str(), img.w, img.h);
+  return roster.empty() ? 1 : 0;
+}
+
 int wmain(int argc, wchar_t** argv) {
+  if (argc == 3 && !wcscmp(argv[1], L"--ps2")) return Ps2(argv[2]);
   if (argc == 3 && !wcscmp(argv[1], L"--survey")) {
     setvbuf(stdout, nullptr, _IONBF, 0);
     return Survey(argv[2]);

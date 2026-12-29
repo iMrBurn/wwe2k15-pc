@@ -68,6 +68,32 @@ class Source {
     return nullptr;
   }
 
+  uint64_t SizeOf(const std::string& path) const {
+    const File* f = Find(path);
+    return f ? f->size : 0;
+  }
+
+  // `size` bytes of a file from `at`; false when the file ends before.
+  bool ReadPart(const std::string& path, uint64_t at, size_t size, Bytes& out) const {
+    out.clear();
+    const File* file = Find(path);
+    if (!file || size > (256u << 20) || at + size > file->size) return false;
+    out.resize(size);
+    std::ifstream f(iso_.empty() ? root_ / FromU8(file->path) : iso_, std::ios::binary);
+    if (!f) return false;
+    return iso_.empty() ? ReadAt(f, at, out.data(), size) : ReadData(f, file->at + at, out.data(), size);
+  }
+
+  // The files directly in a folder of the game.
+  std::vector<std::string> List(const std::string& dir) const {
+    std::vector<std::string> out;
+    for (const File& f : files_)
+      if (f.path.size() > dir.size() + 1 && f.path[dir.size()] == '/' &&
+          !_strnicmp(f.path.c_str(), dir.c_str(), dir.size()) && f.path.find('/', dir.size() + 1) == std::string::npos)
+        out.push_back(f.path.substr(dir.size() + 1));
+    return out;
+  }
+
   // The game's title id (Xbox 360: default.xex's execution info, optional header 0x40006); 0 without one. As WWE '12
   // PC's game_discs.h.
   uint32_t Title() const {

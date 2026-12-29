@@ -134,18 +134,19 @@ ComPtr<ID3D11ShaderResourceView> Upload(const svrfmt::Image& img) {
 #include "superstar_page.h"
 #include "pictures_page.h"
 #include "discs_page.h"
+#include "ps2_page.h"
 
 namespace {
 
 // ---------------------------------------------------------------- the window
 
-enum class Page { kHome, kSuperstar, kPictures, kFiles, kDiscs, kMods, kHelp };
+enum class Page { kHome, kSuperstar, kPictures, kFiles, kDiscs, kPs2, kMods, kHelp };
 
 class App {
  public:
   explicit App(HWND hwnd)
       : hwnd_(hwnd), folders_(FindFolders()), star_(hwnd, folders_, changes_, videos_, status_, copied_),
-        screens_(hwnd, folders_, changes_, status_, copied_), discs_(hwnd, status_) {
+        screens_(hwnd, folders_, changes_, status_, copied_), discs_(hwnd, status_), ps2_(hwnd, status_, copied_) {
     discs_.Load(folders_.root / L"modmaker_discs.txt");
     ListFiles();
   }
@@ -157,6 +158,7 @@ class App {
                                                   {Page::kPictures, T("Images du jeu", "Game pictures")},
                                                   {Page::kFiles, T("Fichiers des jeux", "Game files")},
                                                   {Page::kDiscs, T("Mes disques de jeux", "My game discs")},
+                                                  {Page::kPs2, T("Catcheurs PS2", "PS2 superstars")},
                                                   {Page::kMods, T("Mes mods", "My mods")},
                                                   {Page::kHelp, T("Aide", "Help")}};
     for (const auto& [page, label] : pages)
@@ -171,12 +173,21 @@ class App {
       case Page::kSuperstar: star_.Draw(); break;
       case Page::kPictures: screens_.Draw(); break;
       case Page::kFiles: Files(); break;
-      case Page::kDiscs:
-        if (const fs::path at = discs_.Draw(); !at.empty()) {
-          OpenGame(at, mm::U8(at.filename()));
-          page_ = Page::kFiles;
+      case Page::kDiscs: {
+        bool superstars = false;
+        if (const fs::path at = discs_.Draw(superstars); !at.empty()) {
+          if (!superstars) {
+            OpenGame(at, mm::U8(at.filename()));
+            page_ = Page::kFiles;
+          } else if (ps2_.Open(at)) {
+            page_ = Page::kPs2;
+          } else {
+            status_ = T("Ce disque n'est pas lisible.", "This disc could not be read.");
+          }
         }
         break;
+      }
+      case Page::kPs2: ps2_.Draw(); break;
       case Page::kMods: Mods(); break;
       case Page::kHelp: Help(); break;
     }
@@ -785,6 +796,7 @@ class App {
   SuperstarPage star_;
   PicturesPage screens_;
   DiscsPage discs_;
+  Ps2Page ps2_;
   std::vector<svrmods::Info> mods_;
   std::vector<doctor::Finding> findings_;
   bool mods_listed_ = false, checked_ = false;

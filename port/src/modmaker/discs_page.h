@@ -5,7 +5,7 @@
 
 #include <shobjidl.h>
 
-#include "source.h"
+#include "ps2_disc.h"
 
 namespace {
 
@@ -39,7 +39,10 @@ inline std::string DiscId(const mm::Source& s) {
 }
 
 inline std::string DiscName(const Disc& d) {
-  if (d.id.rfind("PS2:", 0) == 0) return mm::U8(d.path.stem()) + "  (PS2, " + d.id.substr(4) + ")";
+  if (d.id.rfind("PS2:", 0) == 0) {
+    const ps2_star::Ps2Game* g = ps2_star::GameOf(d.id.substr(4));
+    return (g ? std::string(g->name) : mm::U8(d.path.stem())) + "  (PS2, " + d.id.substr(4) + ")";
+  }
   const uint32_t title = uint32_t(std::strtoul(d.id.c_str(), nullptr, 16));
   for (const Wrestling& w : kWrestling)
     if (w.title == title) return std::string(w.name) + "  (Xbox 360)";
@@ -61,8 +64,8 @@ class DiscsPage {
     }
   }
 
-  // The disc to open (chosen with its button), else an empty path.
-  fs::path Draw() {
+  // The disc to open (chosen with its button), else an empty path. superstars: with its "Superstars" button.
+  fs::path Draw(bool& superstars) {
     fs::path open;
     ImGui::TextWrapped("%s", T("Vos autres jeux de catch, ajoutés une fois : l'image du disque (Xbox 360 ou PS2) ou le "
                                "dossier du jeu. Rien n'est copié et vos fichiers ne sont jamais modifiés.",
@@ -88,7 +91,18 @@ class DiscsPage {
       ImGui::Separator();
       ImGui::TextUnformatted(DiscName(list_[size_t(i)]).c_str());
       ImGui::TextDisabled("%s", mm::U8(list_[size_t(i)].path).c_str());
-      if (ImGui::SmallButton(T("Ouvrir ses fichiers", "Open its files"))) open = list_[size_t(i)].path;
+      if (ImGui::SmallButton(T("Ouvrir ses fichiers", "Open its files"))) {
+        open = list_[size_t(i)].path;
+        superstars = false;
+      }
+      const std::string& id = list_[size_t(i)].id;
+      if (id.rfind("PS2:", 0) == 0 && ps2_star::GameOf(id.substr(4))) {
+        ImGui::SameLine();
+        if (ImGui::SmallButton(T("Voir ses catcheurs", "See its superstars"))) {
+          open = list_[size_t(i)].path;
+          superstars = true;
+        }
+      }
       ImGui::SameLine();
       if (ImGui::SmallButton(T("Retirer de la liste", "Remove from the list"))) remove = i;
       ImGui::PopID();
@@ -138,7 +152,8 @@ class DiscsPage {
       bool wrestling = false;
       const uint32_t title = s.Title();
       for (const Wrestling& w : kWrestling) wrestling |= title && w.title == title;
-      // (PS2 serials aren't listed: told by the file's name)
+      wrestling |= ps2_star::GameOf(s.Ps2Serial()) != nullptr;
+      // (other PS2 wrestling games: told by the file's name)
       for (const char* word : {"wwe", "wwf", "wcw", "smackdown", "here comes the pain", "wrestl", "svr", "tna"})
         wrestling |= id.rfind("PS2:", 0) == 0 && name.find(word) != std::string::npos;
       bool known = false;
