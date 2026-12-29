@@ -1793,3 +1793,11 @@ signs, entrance video; `.svrmod` can now carry whole `movies/*.bk2` files. `modm
 
 Not proven: that the game reads our stored XCTD form (the files get bigger on disk, up to 4x for `CAB.pac`), and any of
 this in game.
+
+## (Launcher) Keyboard player stuck on a name field (binds all letters)
+
+While the letter grid is open the typing keys are swallowed, so with A=V, B=B, Start=N nothing could confirm or
+leave. Now Enter = Start and Escape = B there whatever the binds: the key listener sets the SDK cvar
+`mnk_text_entry` at each Enter / Escape press (new patch `rexglue-sdk-mnk-text-entry.patch`, applies after the
+modifier one; needs `build.ps1 -Sdk`). Hint on the launcher's CONTROLS page. To check in game: Enter confirms and
+Escape leaves the grid (Create a Team name, CAW name).

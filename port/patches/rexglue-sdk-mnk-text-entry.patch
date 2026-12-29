@@ -1,0 +1,46 @@
+diff --git a/src/input/mnk/mnk_input_driver.cpp b/src/input/mnk/mnk_input_driver.cpp
+index 9cfc2f8..c7ea14d 100644
+--- a/src/input/mnk/mnk_input_driver.cpp
++++ b/src/input/mnk/mnk_input_driver.cpp
+@@ -26,6 +26,9 @@
+ #include <string_view>
+ 
+ REXCVAR_DEFINE_BOOL(mnk_mode, false, "Input", "Enable keyboard/mouse controller emulation");
++REXCVAR_DEFINE_BOOL(mnk_text_entry, false, "Input",
++                    "Set by the app while one of its text screens takes the typing keys: Return is then Start "
++                    "and Escape is B, whatever the binds, so the screen can always be confirmed or left");
+ REXCVAR_DEFINE_BOOL(mnk_mouse, false, "Input",
+                     "Use the mouse for the right stick. Off means the right stick comes "
+                     "from the keybind_rstick_* keys only");
+@@ -335,6 +338,15 @@ X_RESULT MnkInputDriver::GetDeviceState(DeviceId id, X_INPUT_STATE* out_state) {
+ 
+   std::lock_guard lock(state_mutex_);
+ 
++  // A text screen swallows the typing keys, which can be every key a player bound: Return and Escape then
++  // confirm and go back, and do nothing else (their own binds are hidden while they are read below).
++  const bool text_entry = REXCVAR_GET(mnk_text_entry);
++  bool& return_key = key_down_[static_cast<uint16_t>(rex::ui::VirtualKey::kReturn)];
++  bool& escape_key = key_down_[static_cast<uint16_t>(rex::ui::VirtualKey::kEscape)];
++  const bool text_confirm = text_entry && return_key, text_cancel = text_entry && escape_key;
++  if (text_confirm) return_key = false;
++  if (text_cancel) escape_key = false;
++
+   ModifierBinds binds;
+   CollectModifierBinds(REXCVAR_GET(keybind_a), binds);
+   CollectModifierBinds(REXCVAR_GET(keybind_b), binds);
+@@ -431,6 +443,15 @@ X_RESULT MnkInputDriver::GetDeviceState(DeviceId id, X_INPUT_STATE* out_state) {
+   mouse_dx_ = 0.0f;
+   mouse_dy_ = 0.0f;
+ 
++  if (text_confirm) {
++    return_key = true;
++    buttons |= X_INPUT_GAMEPAD_START;
++  }
++  if (text_cancel) {
++    escape_key = true;
++    buttons |= X_INPUT_GAMEPAD_B;
++  }
++
+   auto clamp16 = [](int32_t v) -> int16_t {
+     return static_cast<int16_t>(std::clamp(v, (int32_t)INT16_MIN, (int32_t)INT16_MAX));
+   };

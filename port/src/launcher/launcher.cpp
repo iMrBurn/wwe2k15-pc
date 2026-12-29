@@ -1876,6 +1876,9 @@ void DrawControls(ImDrawList* d, ImVec2 o, ImVec2 area) {
     d->AddText(ui_font, 15, {o.x + 76, o.y + 264}, kMuted,
                tr("Appuie sur START avec la manette (joueur 1 = profil et sauvegardes) ; le clavier est le joueur 2."));
   }
+  if (opt.keyboard)
+    d->AddText(ui_font, 15, {o.x + 48, o.y + 286}, kGold,
+               tr("Écrire un nom au clavier : Entrée = valider (Start), Échap = retour (B), quelles que soient tes touches."));
   DrawKeyMapping(d, o, area);
 }
 

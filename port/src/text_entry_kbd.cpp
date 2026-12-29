@@ -10,8 +10,8 @@
 //     AltGr and key repeat all work). They are queued and replayed through those functions by the
 //     game's own thread, inside a hook, exactly as if the grid's buttons were pressed.
 //   - While the grid is up, the typing keys are not passed to mnk_mode (the keyboard-as-controller),
-//     so Z or Backspace type instead of moving or going back. Enter, Escape and the arrows still
-//     reach the game.
+//     so Z or Backspace type instead of moving or going back. The arrows still reach the game, and Enter
+//     is Start, Escape is B there (SDK cvar mnk_text_entry), even when the player's Start / B are letters.
 // Disable with wwe2k15_kbd = false in wwe2k15.toml. Works in both exes (no renderer code).
 //
 // Dev probe (wwe2k15_kbd_log = true): logs the editor and every insert / button of the game.
@@ -97,8 +97,11 @@ std::deque<char> g_queue;  // typed characters (or kBackspace) waiting for the g
 class KbdListener final : public rex::ui::WindowInputListener {
  public:
   void OnKeyDown(rex::ui::KeyEvent& e) override {
-    if (!GridOpen() || e.is_ctrl_pressed()) return;
     const auto vk = static_cast<uint16_t>(e.virtual_key());
+    // Told to mnk_mode at each press of these two (this listener runs before it): no stale state.
+    if (vk == 0x0D /*Enter*/ || vk == 0x1B /*Escape*/)
+      rex::cvar::SetFlagByName("mnk_text_entry", GridOpen() ? "true" : "false");
+    if (!GridOpen() || e.is_ctrl_pressed()) return;
     if (!IsTypingKey(vk)) return;
     if (vk == 0x08) Push(kBackspace);
     e.set_handled(true);
