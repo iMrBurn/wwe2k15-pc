@@ -27,10 +27,13 @@ if ($Native) {
   # The native renderer converts the player's own shaders at run time into a cache file beside
   # the exe: that cache is game-derived and must never be packaged.
   foreach ($f in "wwe2k15_native.exe", "dxcompiler.dll") { Copy-Item (Join-Path $buildDir $f) $stage }
-  Copy-Item (Join-Path $repo "LICENSE") (Join-Path $stage "licenses\GPL-3.0.txt")
-  Copy-Item (Join-Path $repo "THIRD_PARTY.md") (Join-Path $stage "licenses\THIRD_PARTY.md")
-  foreach ($f in Get-ChildItem (Join-Path $port "third_party\licenses") -File) { Copy-Item $f.FullName (Join-Path $stage "licenses\$($f.Name)") }
 }
+# Every package: the project's licence and the notices of the code taken from others (the launcher itself
+# holds Kaiko's MIT readers and libmspack's lzxd, LGPL 2.1).
+Copy-Item (Join-Path $repo "LICENSE") (Join-Path $stage "licenses\GPL-3.0.txt")
+Copy-Item (Join-Path $repo "THIRD_PARTY.md") (Join-Path $stage "licenses\THIRD_PARTY.md")
+foreach ($f in Get-ChildItem (Join-Path $port "third_party\licenses") -File) { Copy-Item $f.FullName (Join-Path $stage "licenses\$($f.Name)") }
+Copy-Item (Join-Path $SdkDir "thirdparty\libmspack\libmspack\COPYING.LIB") (Join-Path $stage "licenses\libmspack-LGPL-2.1.txt")
 Copy-Item (Join-Path $port "wwe2k15_runtime.toml") (Join-Path $stage "wwe2k15.toml")
 Copy-Item (Join-Path $port "dist\game\PUT_GAME_FILES_HERE.txt") (Join-Path $stage "game")
 # Read by RecompLauncher (third-party launcher): it installs/updates from our releases and starts our launcher.
