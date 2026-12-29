@@ -1879,3 +1879,26 @@ then a code regeneration.
    `ctx.v63.u16[7]`. Then a match on both renderers.
 Do it before the PGO training, which should see the final code. The native half pack (`wwe2k15_fast_half_pack`) then gives the same
 result as the recompiled one, sign included; its test copies the old formula and may need the new one.
+
+## 2026-12-29 (Gameplay) Rest of the gameplay list: what is coded, what is not
+
+Coded (`port/src/match_rules.cpp`, all off by default, syntax-checked, NOT built or run):
+- Duplicates: `sub_82897570(match, slot)` (2 allowed, 1 refused, 0 no slot) also refused them; the hook
+  asks again with the copies hidden (`wwe2k15_same_superstar_twice`, not for the random fill).
+- `wwe2k15_womens_matches`: the same function refuses women by the match type's gender code (byte +68 / +69
+  of the match descriptor; codes 0, 2, 3, 5, 6, 8, 11). With a woman in the first slot, women pass and men
+  are refused. To check: CPU slots already filled with men, the match itself (ladder, cage, pods).
+  The Royal Rumble does not go through this branch (list of allowed entrants built by the select screen):
+  women's Rumble NOT covered, and the roster has too few women for 30 without duplicates.
+
+Not coded:
+- Match camera choice: the match camera is driven by `CameraAIDirectorThread` (`sub_824692E8` ->
+  `sub_82469248`), animation data and Lua tables (`gGameCameraDefaultTbl`). No simple distance / height value
+  found offline; needs a probe on the running game (several sessions, result uncertain). WWE '12 stopped at
+  the same point (its `docs/camera.md`). The game keeps its CAMERA CUTS option.
+- More AI sliders: the balancing screen (`sub_82A137C0`) has six values (six bytes of the save). A new slider
+  would need new AI behaviour: not feasible. A finer range or a multiplier would need each value's use found.
+- Royal Rumble surprise entrants: feasible in principle (replace CPU entrants with random superstars before
+  the match loads), but the final entrant order has to be located on the running game first.
+- Swap a wrestler during a match: loading another superstar mid-match is not feasible (models and movesets
+  are loaded with the match). Switching which wrestler the player controls may be: needs an in-game probe.
