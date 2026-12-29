@@ -1,6 +1,7 @@
 // WWE 2K15 Mod Maker ("WWE 2K15 Mod Maker.exe", next to the game), version 1: look inside the game's archives
-// (.pac), export what is there, replace a texture (or an entry), then put the result in the mods folder or save it
-// as a .svrmod to share (mod_core.h: only the author's own data travels). The game's files are never written.
+// (.pac), export what is there, replace a texture (or an entry), then install the result as a mod or save it as a
+// .svrmod to share (mod_core.h: only the author's own data travels). The game's files are never written. Mods are
+// installed as the launcher's MODS page does it (launcher/mods.h), which also switches them off and removes them.
 //
 // The archive browser follows WWE '12 PC's Mod Maker (pac_page.h), itself based on Kaiko's SvR 2011 Mod Maker
 // (https://github.com/KaikoClanworth1/wwe-svr2011-pc, MIT); svrfmt/ is Kaiko's code.
@@ -22,6 +23,7 @@
 #include "imgui_impl_dx11.h"
 #include "imgui_impl_win32.h"
 
+#include "../launcher/mods.h"
 #include "mod_core.h"
 
 extern IMGUI_IMPL_API LRESULT ImGui_ImplWin32_WndProcHandler(HWND, UINT, WPARAM, LPARAM);
@@ -160,26 +162,9 @@ class App {
     ImGui::SameLine();
     if (ImGui::Button(T("Installer un mod (.svrmod)...", "Install a mod (.svrmod)..."))) InstallMod();
     ImGui::SameLine();
-    std::error_code ec;
-    ImGui::BeginDisabled(!archive_ || !fs::exists(folders_.mods / mm::FromU8(pac_), ec));
-    if (ImGui::Button(T("Remettre l'archive d'origine", "Back to the original archive"))) ImGui::OpenPopup("revert");
-    ImGui::EndDisabled();
-    if (ImGui::BeginPopupModal("revert", nullptr, ImGuiWindowFlags_AlwaysAutoResize)) {
-      ImGui::Text("%s mods/%s", T("Supprimer", "Delete"), pac_.c_str());
-      ImGui::TextUnformatted(T("Tous les mods installés sur cette archive seront retirés.",
-                               "Every mod installed on this archive will be removed."));
-      if (ImGui::Button(T("Supprimer", "Delete"))) {
-        std::error_code rec;
-        fs::remove(folders_.mods / mm::FromU8(pac_), rec);
-        status_ = rec ? T("Suppression impossible (le jeu tourne ?).", "Could not delete it (is the game running?).")
-                      : T("Archive d'origine rétablie.", "Original archive restored.");
-        Open(std::string(pac_), true);
-        ImGui::CloseCurrentPopup();
-      }
-      ImGui::SameLine();
-      if (ImGui::Button(T("Annuler", "Cancel"))) ImGui::CloseCurrentPopup();
-      ImGui::EndPopup();
-    }
+    if (archive_ && modded_)
+      ImGui::TextDisabled("%s", T("Les mods installés se désactivent et se suppriment dans le launcher, page MODS.",
+                                  "Installed mods are switched off and removed in the launcher, MODS page."));
   }
 
   // Changes not saved yet stay (a mod may change several archives): they are shown again here.
@@ -368,17 +353,9 @@ class App {
     ImGui::SameLine();
     ImGui::SetNextItemWidth(160);
     ImGui::InputTextWithHint("##author", T("Auteur (facultatif)", "Author (optional)"), author_, sizeof(author_));
-    if (ImGui::Button(T("Mettre dans le jeu (dossier mods)", "Put in the game (mods folder)"))) {
-      const std::string why = mm::Install(folders_.game, folders_.mods, changes_);
-      if (why.empty()) {
-        status_ = T("Fait. Relancez le jeu pour voir le changement.", "Done. Restart the game to see the change.");
-        Open(std::string(pac_), true);
-      } else {
-        status_ = why;
-      }
-    }
-    ImGui::SameLine();
     ImGui::BeginDisabled(!name_[0]);
+    if (ImGui::Button(T("Installer le mod dans le jeu", "Install the mod in the game"))) PutInGame();
+    ImGui::SameLine();
     if (ImGui::Button(T("Enregistrer en .svrmod...", "Save as .svrmod..."))) SaveMod();
     ImGui::EndDisabled();
     ImGui::SameLine();
@@ -389,13 +366,18 @@ class App {
     ImGui::Separator();
   }
 
-  void SaveMod() {
+  mm::Mod CurrentMod() const {
     mm::Mod m;
     m.name = name_;
     m.author = author_;
     m.version = "1.0";
     for (const unsigned char c : m.name) m.id += std::isalnum(c) ? char(std::tolower(c)) : '_';
     m.changes = changes_;
+    return m;
+  }
+
+  void SaveMod() {
+    const mm::Mod m = CurrentMod();
     // Checked first: a mod that can't be installed isn't worth saving.
     std::map<std::string, std::vector<mm::Change>> by_pac;
     for (const auto& c : changes_) by_pac[c.pac].push_back(c);
@@ -416,15 +398,75 @@ class App {
                                                 : T("Écriture impossible.", "Could not write it.");
   }
 
+  bool GameClosed() {
+    if (!game::IsRunning()) return true;
+    status_ = T("Fermez le jeu avant de modifier les mods.", "Close the game before changing mods.");
+    return false;
+  }
+
+  // Rebuilds mods\pac from every installed mod and says what was left out.
+  void Deploy(const std::string& done) {
+    status_ = done;
+    for (const auto& p : svrmods::Deploy(folders_.game, folders_.mods)) {
+      std::string text = p.text;
+      switch (p.kind) {
+        case svrmods::Problem::kPlayerFile:
+          text += T(" : un fichier mis à la main dans mods est déjà là, il est gardé.",
+                    ": a file put in mods by hand is already there, it is kept.");
+          break;
+        case svrmods::Problem::kOverlap:
+          text += T(" : laissé de côté, un autre mod change déjà ", ": left out, another mod already changes ") + p.detail;
+          break;
+        case svrmods::Problem::kMissingGameFile:
+          text += T(" : fichier absent du jeu.", ": file missing from the game.");
+          break;
+        case svrmods::Problem::kWrite: text += T(" : écriture impossible.", ": could not be written."); break;
+        default: text += ": " + p.detail; break;
+      }
+      status_ += "\n" + text;
+    }
+    if (archive_) Open(std::string(pac_), true);
+  }
+
+  // The changes as an installed mod. A mod of the same name already there keeps its other changes.
+  void PutInGame() {
+    if (!GameClosed()) return;
+    mm::Mod m = CurrentMod();
+    const std::string id = svrmods::FolderName(m.id);
+    const fs::path dir = svrmods::ModsOf(folders_.mods) / mm::FromU8(id);
+    std::error_code ec;
+    mm::Mod old;
+    std::string why;
+    if (fs::exists(dir / L"mod.svrmod", ec)) {
+      if (!svrmods::LoadMod(dir, old, why)) {
+        status_ = id + ": " + why;
+        return;
+      }
+      std::vector<mm::Change> all;
+      for (auto& o : old.changes)
+        if (std::none_of(m.changes.begin(), m.changes.end(), [&](const mm::Change& c) {
+              return c.pac == o.pac && c.node == o.node && (c.picture == o.picture || c.picture < 0);
+            }))
+          all.push_back(std::move(o));
+      all.insert(all.end(), m.changes.begin(), m.changes.end());
+      m.changes = std::move(all);
+    }
+    if (!mm::WriteAll(dir / L"mod.svrmod", mm::WriteMod(m))) {
+      status_ = T("Écriture impossible.", "Could not write it.");
+      return;
+    }
+    fs::remove(dir / L"disabled", ec);
+    Deploy(T("Mod installé. Relancez le jeu pour voir le changement.",
+             "Mod installed. Restart the game to see the change."));
+  }
+
   void InstallMod() {
+    if (!GameClosed()) return;
     const fs::path from = PickFile(hwnd_, L"Mods (*.svrmod)\0*.svrmod\0", L"", false);
     if (from.empty()) return;
-    Bytes zip;
-    mm::Mod m;
-    std::string why = mm::ReadAll(from, zip) ? mm::ReadMod(zip, m) : "can't read the file";
-    if (why.empty()) why = mm::Install(folders_.game, folders_.mods, m.changes);
-    status_ = why.empty() ? std::string(T("Mod installé : ", "Mod installed: ")) + m.name : why;
-    if (why.empty() && archive_) Open(std::string(pac_), true);
+    std::string name;
+    if (const std::string why = svrmods::Add(folders_.mods, from, name); !why.empty()) status_ = why;
+    else Deploy(std::string(T("Mod installé : ", "Mod installed: ")) + name);
   }
 
   HWND hwnd_;

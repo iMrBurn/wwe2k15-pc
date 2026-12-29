@@ -409,23 +409,4 @@ inline fs::path Current(const fs::path& game, const fs::path& mods, const std::s
   return fs::is_regular_file(modded, ec) ? modded : game / FromU8(pac);
 }
 
-// The changes written into the mods folder. Everything is built before anything is written.
-inline std::string Install(const fs::path& game, const fs::path& mods, const std::vector<Change>& changes) {
-  std::map<std::string, std::vector<Change>> by_pac;
-  for (const auto& c : changes) {
-    if (!SafePac(c.pac)) return "bad file name: " + c.pac;
-    by_pac[c.pac].push_back(c);
-  }
-  std::vector<std::pair<fs::path, Bytes>> built;
-  for (const auto& [pac, list] : by_pac) {
-    Bytes current, out;
-    if (!ReadAll(Current(game, mods, pac), current)) return "missing game file: " + pac;
-    if (const std::string e = Build(current, list, out); !e.empty()) return pac + ": " + e;
-    built.emplace_back(mods / FromU8(pac), std::move(out));
-  }
-  for (const auto& [path, data] : built)
-    if (!WriteAll(path, data)) return "can't write " + U8(path) + " (is the game running?)";
-  return {};
-}
-
 }  // namespace mm

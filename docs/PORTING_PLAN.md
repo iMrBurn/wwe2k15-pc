@@ -1419,6 +1419,8 @@ a texture from PNG/JPG/DDS (same size, format and mip count) or any leaf entry, 
 `.svrmod`. A `.svrmod` holds only the author's new data and where it goes (`type=patch`); installing rebuilds the
 player's own archive (so no game data travels; this replaces the plan's `files/` idea). Entries are written over the
 original in place and may not grow (plist360.arc lists each entry's sector and size).
+Since the launcher's MODS page (`launcher/mods.h`), the Mod Maker installs the same way (into `mods\.svrmods`, then
+`mods\pac` rebuilt from the game's files); it no longer writes or deletes `mods\pac` itself (not compiled either).
 To try with the build slot: configure with `-DWWE2K15_MODMAKER=ON`; (1) browse, (2) replace one menu picture in an
 uncompressed archive (`pac\menu\menu.pac`), look in game, (3) same in a compressed one (`game2dHD.pac`): it is
 written back with stored XCTD chunks, which the game may or may not read (fallback to try: a plain EPK8).
