@@ -82,9 +82,13 @@ inline std::string Timestamp() {
 inline bool CreateBackup(const fs::path& user_data, std::string& error) {
   const auto profiles = ProfileFolders(user_data);
   if (profiles.empty() || !HasSaves(user_data)) { error = "empty"; return false; }
-  const fs::path dst = BackupRoot(user_data) / Timestamp();
   std::error_code ec;
+  const std::string stamp = Timestamp();
+  fs::path dst = BackupRoot(user_data) / stamp;
+  // Two backups in the same second must not overwrite each other.
+  for (int n = 2; fs::exists(dst, ec); ++n) dst = BackupRoot(user_data) / (stamp + "_" + std::to_string(n));
   fs::create_directories(dst, ec);
+  if (ec) { error = ec.message(); return false; }
   for (const auto& p : profiles) {
     fs::copy(p, dst / p.filename(), fs::copy_options::recursive | fs::copy_options::overwrite_existing, ec);
     if (ec) { error = ec.message(); return false; }
@@ -101,8 +105,9 @@ inline void PruneBackups(const fs::path& user_data, size_t keep) {
 
 // Replaces the current profile folders with the backup's (current saves are backed up first).
 inline bool RestoreBackup(const fs::path& user_data, const Backup& b, std::string& error) {
-  std::string ignored;
-  CreateBackup(user_data, ignored);
+  // Never touch the current saves unless they are safely backed up first ("empty": nothing to lose).
+  std::string backup_error;
+  if (!CreateBackup(user_data, backup_error) && backup_error != "empty") { error = backup_error; return false; }
   std::error_code ec;
   for (const auto& p : ProfileFolders(user_data)) fs::remove_all(p, ec);
   for (const auto& e : fs::directory_iterator(b.path, ec)) {
