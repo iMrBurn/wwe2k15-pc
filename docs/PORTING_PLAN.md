@@ -1684,3 +1684,19 @@ two screens with a fixed countdown. Found offline in the generated code and the 
   only when the step says done. Expected gain: up to about 5 s + 7 s, less when loading takes longer.
 - To check in the PC slot: log lines "[boot] ... frames skipped", screenshots every 2 s from launch with the cvar on
   and off, DLC still listed (the startup screen reads `info\catalog.dlc`), the save still loads.
+
+## 2026-12-29 (Perf) Native CPU skinning candidate: studied offline, recommendation = not before the PGO measure
+- Skinning loops: `sub_82477F80`, `sub_824780C0`, `sub_824782E0`, `sub_82478590` (1 to 4 bone matrices per vertex:
+  5/10/15/20 `vmaddfp`, 80-205 instructions each, one caller each, 28-byte vertex records, 64-byte matrices; each
+  vertex ends with one call to the half-float pack for its UVs). `sub_824789E0` / `sub_82479010` are the set-up
+  functions around them (GPU buffers, no vector maths): keep them as they are.
+- Half-float pack `sub_82B0F440` (f1, f2 -> two halves at r3): a leaf called from 8 places. The recompiled code
+  converts 4 lanes with scalar float tests although 2 are used. A native version is a pure function, so it can be
+  proven identical offline by running all 2^32 inputs against the recompiled formula (truncation, not rounding;
+  NaN and > 65504 give 0x7FFF). Leftovers to keep or prove unused: stack words r1-16..r1-4, r8, r9, v63.
+- Weight: in the 2026-10-30 flat profile the pack was about 3.6 % of busy samples and the loops 3-4 % together,
+  i.e. an expected gain of about 1-2 % of one core in a 1v1, more with 6+ wrestlers.
+- Order if taken up: (1) PGO first, it optimises these functions with no code change, then re-profile (sampler.ps1
+  on a 6-man); (2) the pack, only with the exhaustive offline test; (3) the loops, only if still hot, checked by
+  comparing output memory with the recompiled function on real matches (dot products must match bit for bit:
+  `vmaddfp` is emulated with its own rounding and flush-to-zero).
