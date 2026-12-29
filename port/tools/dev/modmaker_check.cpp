@@ -1,16 +1,21 @@
 // Offline check of the Mod Maker's archive code (src/modmaker) and of the launcher's .svrmod install against a
 // real game folder, which is only read. Everything written goes under <work>.
 //   modmaker_check <game> <work> [pac/... to check in depth]...
+//   modmaker_check --survey <folder or .iso>         (another game, nothing written)
+//   modmaker_check <game> <work> --sheet pac/... first count   (contact sheet PNG of its big pictures)
 //   modmaker_check <game> <work> --media 139         (a superstar's media: change, install, switch off)
 //   modmaker_check <game> <work> --list pac/...      (a survey of one archive)
 //   modmaker_check <game> <work> --dump pac/... 3/0  (one entry's bytes, unpacked)
 // Build (from the repo's root, output anywhere outside it; <sdk> = the ReXGlue SDK's sources):
 //   clang-cl /std:c++20 /EHsc /O2 /MD /Zc:char8_t- /utf-8 /DSVRFMT_INFLATE /I <sdk>\thirdparty\libmspack\cabextract\mspack
 //     port\tools\dev\modmaker_check.cpp port\src\modmaker\svrfmt\{archive,pac,texture,xcompress}.cpp
-//     <sdk>\thirdparty\libmspack\cabextract\mspack\lzxd.c ole32.lib windowscodecs.lib
+//     <sdk>\thirdparty\libmspack\cabextract\mspack\lzxd.c ole32.lib windowscodecs.lib d3d11.lib d3dcompiler.lib
 #include "../../src/launcher/mods.h"
+#include "../../src/modmaker/doctor.h"
+#include "../../src/modmaker/gpu_dds.h"
 #include "../../src/modmaker/media.h"
 #include "../../src/modmaker/mod_core.h"
+#include "../../src/modmaker/source.h"
 
 #include <cstdio>
 #include <functional>
@@ -307,6 +312,12 @@ void MediaCheck(const fs::path& game, const fs::path& work, int number) {
              media::SetSign(game, mods, node, Test(128, 128, noisy), m.changes));
   }
 
+  std::printf("-- screens\n");
+  report("menu superstar", media::SetNamed(game, mods, "pac/menu/MnLayHD.pac", "EM00", "the_rock01",
+                                           Test(600, 900, false), m.changes));
+  report("show logo", media::SetNamed(game, mods, "pac/menu/MnLayHD.pac", "UMTX", "brandlogo_ECW",
+                                      Test(300, 150, false), m.changes));
+
   const auto videos = media::Videos(game, number);
   std::printf("%zu videos\n", videos.size());
   if (Check(!videos.empty(), "a video")) {
@@ -326,15 +337,23 @@ void MediaCheck(const fs::path& game, const fs::path& work, int number) {
   std::string added;
   Check(svrmods::Add(mods, work / L"media.svrmod", added).empty(), "Add");
   for (const auto& p : svrmods::Deploy(game, mods)) Check(false, "Deploy: " + p.text + " " + p.detail);
+  std::printf("%zu archives and files written\n", svrmods::ReadDeployed(mods).size());
   for (const auto& c : m.changes) {
     media::Pac p = media::Open(game, mods, c.pac);
-    Bytes got = c.picture >= 0 ? media::SignPicture(p, c.node) : media::NodeData(p, c.node);
+    Bytes got = media::NodeData(p, c.node);
+    if (c.picture >= 0) {
+      std::vector<svrfmt::BundleTexture> texs;
+      const bool read = svrfmt::BundleRead(got, texs) && size_t(c.picture) < texs.size();
+      got = read ? texs[size_t(c.picture)].data : Bytes{};
+    }
     Check(got == c.data, "installed: " + c.pac + " " + c.label);
   }
   for (const auto& f : m.files) {
     Bytes got;
     Check(mm::ReadAll(mods / mm::FromU8(f.path), got) && got == f.data, "installed: " + f.path);
   }
+  for (const auto& f : doctor::Check(game, mods)) Check(false, "doctor: kind " + std::to_string(int(f.kind)) + " " + f.mod + " " + f.what + " " + f.detail);
+  Check(svrmods::Add(mods, work / L"media.svrmod", added).empty(), "Add again");
   for (const auto& info : svrmods::List(mods)) svrmods::SetOn(info, false);
   svrmods::Deploy(game, mods);
   size_t left = 0;
@@ -346,7 +365,167 @@ void MediaCheck(const fs::path& game, const fs::path& work, int number) {
   fs::remove(work / L"media.svrmod", ec);
 }
 
+// What the readers make of another game (--survey <folder or .iso>): its file kinds, its archives, and a sample of
+// their pictures, models and motions. Nothing is written.
+int Survey(const fs::path& from) {
+  Microsoft::WRL::ComPtr<ID3D11Device> device;  // (the software one: no window, no graphics card needed)
+  D3D11CreateDevice(nullptr, D3D_DRIVER_TYPE_WARP, nullptr, 0, nullptr, 0, D3D11_SDK_VERSION, &device, nullptr, nullptr);
+  mm::Source source;
+  if (!source.Open(from)) {
+    std::printf("cannot read it\n");
+    return 1;
+  }
+  std::map<std::string, size_t> exts, magics, opened, kinds;
+  std::vector<const mm::Source::File*> pacs;
+  for (const auto& f : source.files()) {
+    const size_t dot = f.path.rfind('.'), slash = f.path.rfind('/');
+    std::string ext = dot == std::string::npos || (slash != std::string::npos && dot < slash) ? "" : f.path.substr(dot);
+    for (char& c : ext) c = char(std::tolower(static_cast<unsigned char>(c)));
+    ++exts[ext];
+    if (ext == ".pac") pacs.push_back(&f);
+  }
+  std::printf("%zu files:", source.files().size());
+  std::vector<std::pair<size_t, std::string>> top;
+  for (const auto& [e, n] : exts) top.push_back({n, e});
+  std::sort(top.rbegin(), top.rend());
+  for (size_t i = 0; i < top.size() && i < 14; ++i) std::printf(" %s:%zu", top[i].second.c_str(), top[i].first);
+  std::printf("\n");
+
+  const size_t step = std::max<size_t>(1, pacs.size() / 160);  // a sample spread over all of them
+  size_t tried = 0, ok = 0, tex = 0, tex_ok = 0;
+  std::map<std::string, size_t> undecoded;
+  std::vector<std::string> refused;
+  for (size_t i = 0; i < pacs.size(); i += step) {
+    Bytes file;
+    if (!source.Read(*pacs[i], file, 80u << 20) || file.size() < 8) continue;
+    ++tried;
+    std::string magic;
+    for (int k = 0; k < 4; ++k) {
+      char h[4];
+      if (file[k] >= 33 && file[k] < 127) magic += char(file[k]);
+      else std::snprintf(h, sizeof(h), "%02X", file[k]), magic += h;
+    }
+    ++magics[magic];
+    svrfmt::Archive a;
+    std::string why;
+    if (!svrfmt::ArchiveOpen(file, a, &why)) {
+      if (refused.size() < 4) refused.push_back(pacs[i]->path + " [" + magic + "] " + why);
+      continue;
+    }
+    ++ok;
+    ++opened[a.format];
+    size_t budget = 250;  // nodes looked into per archive
+    std::function<void(svrfmt::ArcNode&, int)> walk = [&](svrfmt::ArcNode& n, int depth) {
+      for (auto& k : n.kids) {
+        if (!budget) return;
+        --budget;
+        if (depth < 4 && (k.parsed || svrfmt::ArchiveExpand(k))) {
+          walk(k, depth + 1);
+          continue;
+        }
+        const std::string kind = svrfmt::ArchiveKindOf(k);
+        ++kinds[kind];
+        if (kind != "DDS" && kind != "textures") continue;
+        const Bytes raw = svrfmt::ArchiveData(k);
+        std::vector<Bytes> list;
+        std::vector<svrfmt::BundleTexture> bundle;
+        if (kind == "DDS") list.push_back(raw);
+        else if (svrfmt::BundleRead(raw, bundle))
+          for (auto& t : bundle) list.push_back(std::move(t.data));
+        for (size_t x = 0; x < list.size() && x < 4; ++x) {
+          svrfmt::Image img;
+          ++tex;
+          if (svrfmt::DdsDecode(list[x], img) || gpu_dds::Decode(device.Get(), list[x], img)) {
+            ++tex_ok;
+          } else if (list[x].size() >= 148 && !std::memcmp(list[x].data(), "DDS ", 4)) {
+            const std::string cc(reinterpret_cast<const char*>(&list[x][84]), 4);
+            ++undecoded[cc == "DX10" ? "DX10 " + std::to_string(svrfmt::Le32(&list[x][128])) : cc];
+          } else {
+            char h[24];
+            std::snprintf(h, sizeof(h), "not DDS %08X", list[x].size() >= 4 ? svrfmt::Be32(list[x].data()) : 0u);
+            ++undecoded[h];
+          }
+        }
+      }
+    };
+    walk(a.root, 0);
+  }
+  std::printf("%zu .pac; sample: %zu of %zu opened; textures decoded %zu of %zu\n", pacs.size(), ok, tried, tex_ok, tex);
+  for (const auto& [m, n] : undecoded) std::printf("  not decoded: %s x%zu\n", m.c_str(), n);
+  std::printf("first bytes:");
+  for (const auto& [m, n] : magics) std::printf(" %s:%zu", m.c_str(), n);
+  std::printf("\nformats:");
+  for (const auto& [m, n] : opened) std::printf(" [%s]:%zu", m.c_str(), n);
+  std::printf("\nentries:");
+  for (const auto& [m, n] : kinds) std::printf(" %s:%zu", m.c_str(), n);
+  std::printf("\n");
+  for (const auto& r : refused) std::printf("  refused: %s\n", r.c_str());
+  return 0;
+}
+
+// Contact sheets of an archive's big pictures (from top entry `first`, `count` of them), to tell what is where. One
+// row per top entry: its pictures of 256 pixels wide or more, at most 8. The node, name and size are printed.
+int Sheet(const fs::path& game, const fs::path& work, const std::wstring& pac, int first, int count) {
+  media::Pac p = media::Open(game, fs::path(), mm::U8(fs::path(pac)));
+  if (!p) return 1;
+  constexpr int kCell = 160, kAcross = 8;
+  svrfmt::Image sheet;
+  sheet.w = kCell * kAcross;
+  int row = 0;
+  auto& top = p.archive->root.kids;
+  for (int i = first; i < first + count && i < int(top.size()); ++i) {
+    std::vector<std::pair<std::string, svrfmt::Image>> found;
+    std::function<void(svrfmt::ArcNode&, const std::string&, int)> walk = [&](svrfmt::ArcNode& n,
+                                                                             const std::string& path, int depth) {
+      if (found.size() >= kAcross) return;
+      if (depth < 5 && (n.parsed || svrfmt::ArchiveExpand(n))) {
+        for (size_t k = 0; k < n.kids.size(); ++k) walk(n.kids[k], path + "/" + std::to_string(k), depth + 1);
+        return;
+      }
+      const std::string kind = svrfmt::ArchiveKindOf(n);
+      const Bytes raw = svrfmt::ArchiveData(n);
+      std::vector<std::pair<std::string, Bytes>> list;
+      std::vector<svrfmt::BundleTexture> texs;
+      if (kind == "textures" && svrfmt::BundleRead(raw, texs))
+        for (size_t x = 0; x < texs.size(); ++x) list.push_back({path + "#" + std::to_string(x) + " " + texs[x].name, texs[x].data});
+      else
+        list.push_back({path, raw});
+      for (auto& [what, data] : list) {
+        svrfmt::Image img;
+        if (found.size() >= kAcross || (!svrfmt::DdsDecode(data, img) && !media::TgaDecode(data, img)) || img.w < 256)
+          continue;
+        found.push_back({what + " " + std::to_string(img.w) + "x" + std::to_string(img.h), std::move(img)});
+      }
+    };
+    walk(top[size_t(i)], std::to_string(i), 0);
+    if (found.empty()) continue;
+    std::printf("row %d  %s:", row, mm::Label(top[size_t(i)]).c_str());
+    sheet.h = (row + 1) * kCell;
+    sheet.rgba.resize(size_t(sheet.w) * sheet.h * 4, 0);
+    for (size_t k = 0; k < found.size(); ++k) {
+      std::printf("  [%zu] %s", k, found[k].first.c_str());
+      const svrfmt::Image cell = media::Frame(found[k].second, kCell - 4, kCell - 4, true);
+      for (int y = 0; y < cell.h; ++y)
+        for (int x = 0; x < cell.w; ++x) {
+          const uint8_t* s = &cell.rgba[(size_t(y) * cell.w + x) * 4];
+          uint8_t* d = &sheet.rgba[(size_t(row * kCell + 2 + y) * sheet.w + k * kCell + 2 + x) * 4];
+          const uint8_t back[3] = {40, 90, 40};
+          for (int c = 0; c < 3; ++c) d[c] = uint8_t((s[c] * s[3] + back[c] * (255 - s[3])) / 255);
+          d[3] = 255;
+        }
+    }
+    std::printf("\n");
+    ++row;
+  }
+  return row && mm::SavePng(work / (L"sheet_" + fs::path(pac).stem().wstring() + L"_" + std::to_wstring(first) + L".png"),
+                            sheet) ? 0 : 1;
+}
+
 int wmain(int argc, wchar_t** argv) {
+  if (argc == 3 && !wcscmp(argv[1], L"--survey")) {
+    setvbuf(stdout, nullptr, _IONBF, 0);
+    return Survey(argv[2]);
+  }
   if (argc < 3) return 2;
   setvbuf(stdout, nullptr, _IONBF, 0);
   const fs::path game = fs::absolute(argv[1]), work = fs::absolute(argv[2]);
@@ -359,6 +538,10 @@ int wmain(int argc, wchar_t** argv) {
       pacs.push_back(mm::U8(fs::relative(it->path(), game, ec)));
   std::sort(pacs.begin(), pacs.end());
 
+  if (argc == 7 && !wcscmp(argv[3], L"--sheet")) {
+    CoInitializeEx(nullptr, COINIT_MULTITHREADED);
+    return Sheet(game, work, argv[4], _wtoi(argv[5]), _wtoi(argv[6]));
+  }
   if (argc == 5 && !wcscmp(argv[3], L"--media")) {
     MediaCheck(game, work, _wtoi(argv[4]));
     std::printf("\n%d check(s) failed\n", g_failed);

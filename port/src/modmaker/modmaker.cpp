@@ -26,7 +26,10 @@
 #include "imgui_impl_win32.h"
 
 #include "../launcher/mods.h"
+#include "doctor.h"
+#include "gpu_dds.h"
 #include "mod_core.h"
+#include "source.h"
 
 extern IMGUI_IMPL_API LRESULT ImGui_ImplWin32_WndProcHandler(HWND, UINT, WPARAM, LPARAM);
 
@@ -44,6 +47,11 @@ UINT g_resize_w = 0, g_resize_h = 0;
 bool g_fr = false;
 
 const char* T(const char* fr, const char* en) { return g_fr ? fr : en; }
+
+// Any picture the games use: ours, TGA, or through the graphics card.
+bool Picture2D(const Bytes& data, svrfmt::Image& img) {
+  return svrfmt::DdsDecode(data, img) || media::TgaDecode(data, img) || gpu_dds::Decode(g_device.Get(), data, img);
+}
 
 // ---------------------------------------------------------------- folders
 
@@ -124,17 +132,19 @@ ComPtr<ID3D11ShaderResourceView> Upload(const svrfmt::Image& img) {
 }  // namespace
 
 #include "superstar_page.h"
+#include "pictures_page.h"
 
 namespace {
 
 // ---------------------------------------------------------------- the window
 
-enum class Page { kHome, kSuperstar, kFiles, kHelp };
+enum class Page { kHome, kSuperstar, kPictures, kFiles, kMods, kHelp };
 
 class App {
  public:
   explicit App(HWND hwnd)
-      : hwnd_(hwnd), folders_(FindFolders()), star_(hwnd, folders_, changes_, videos_, status_) {
+      : hwnd_(hwnd), folders_(FindFolders()), star_(hwnd, folders_, changes_, videos_, status_, copied_),
+        screens_(hwnd, folders_, changes_, status_, copied_) {
     ListFiles();
   }
 
@@ -142,7 +152,9 @@ class App {
     ImGui::BeginChild("rail", ImVec2(170, 0), ImGuiChildFlags_Borders);
     const std::pair<Page, const char*> pages[] = {{Page::kHome, T("Accueil", "Home")},
                                                   {Page::kSuperstar, T("Catcheur", "Superstar")},
-                                                  {Page::kFiles, T("Fichiers du jeu", "Game files")},
+                                                  {Page::kPictures, T("Images du jeu", "Game pictures")},
+                                                  {Page::kFiles, T("Fichiers des jeux", "Game files")},
+                                                  {Page::kMods, T("Mes mods", "My mods")},
                                                   {Page::kHelp, T("Aide", "Help")}};
     for (const auto& [page, label] : pages)
       if (ImGui::Selectable(label, page_ == page, 0, ImVec2(0, 34))) page_ = page;
@@ -154,7 +166,9 @@ class App {
     switch (page_) {
       case Page::kHome: Home(); break;
       case Page::kSuperstar: star_.Draw(); break;
+      case Page::kPictures: screens_.Draw(); break;
       case Page::kFiles: Files(); break;
+      case Page::kMods: Mods(); break;
       case Page::kHelp: Help(); break;
     }
     ImGui::EndChild();
@@ -170,6 +184,13 @@ class App {
 
   void ListFiles() {
     files_.clear();
+    if (other_) {
+      for (const auto& f : source_.files()) {
+        const size_t n = f.path.size();
+        if (n > 4 && _stricmp(f.path.c_str() + n - 4, ".pac") == 0) files_.push_back(f.path);
+      }
+      return;
+    }
     if (folders_.game.empty()) return;
     std::error_code ec;
     for (fs::recursive_directory_iterator it(folders_.game / L"pac", ec), end; !ec && it != end; it.increment(ec))
@@ -208,6 +229,69 @@ class App {
                                 "Installed mods are switched on, off and removed in the launcher, MODS page."));
   }
 
+  // The installed mods: on / off / remove, and what is wrong with them.
+  void Mods() {
+    if (folders_.game.empty()) return;
+    if (!mods_listed_) {
+      mods_ = svrmods::List(folders_.mods);
+      mods_listed_ = true;
+    }
+    if (ImGui::Button(T("Installer un mod (.svrmod)...", "Install a mod (.svrmod)..."))) InstallMod();
+    ImGui::SameLine();
+    if (ImGui::Button(T("Vérifier les mods", "Check the mods"))) {
+      findings_ = doctor::Check(folders_.game, folders_.mods);
+      checked_ = true;
+    }
+    if (mods_.empty()) ImGui::TextDisabled("%s", T("Aucun mod installé.", "No mod installed."));
+    for (const auto& m : mods_) {
+      ImGui::PushID(m.id.c_str());
+      bool on = m.on;
+      if (ImGui::Checkbox("##on", &on) && GameClosed()) {
+        svrmods::SetOn(m, on);
+        Deploy(T("Fait.", "Done."));
+      }
+      ImGui::SameLine();
+      ImGui::Text("%s  %s  %s  (%zu)", m.name.c_str(), m.version.c_str(), m.author.c_str(), m.changes);
+      ImGui::SameLine();
+      if (ImGui::SmallButton(T("Supprimer", "Remove"))) ImGui::OpenPopup("remove");
+      if (ImGui::BeginPopup("remove")) {
+        if (ImGui::Button(T("Oui, supprimer ce mod", "Yes, remove this mod")) && GameClosed()) {
+          svrmods::Remove(m);
+          Deploy(T("Mod supprimé.", "Mod removed."));
+          ImGui::CloseCurrentPopup();
+        }
+        ImGui::EndPopup();
+      }
+      ImGui::PopID();
+    }
+    if (!checked_) return;
+    ImGui::SeparatorText(T("Vérification", "Check"));
+    if (findings_.empty()) ImGui::TextUnformatted(T("Rien à signaler.", "Nothing to report."));
+    for (const auto& f : findings_) ImGui::TextWrapped("%s", Say(f).c_str());
+  }
+
+  std::string Say(const doctor::Finding& f) const {
+    switch (f.kind) {
+      case doctor::Finding::kBroken:
+        return f.mod + T(" : fichier illisible, supprimez-le et réinstallez-le (", ": unreadable, remove it and install it again (") + f.detail + ")";
+      case doctor::Finding::kMissing:
+        return f.mod + T(" : votre jeu n'a pas le fichier ", ": your game doesn't have the file ") + f.what;
+      case doctor::Finding::kDoesNotFit:
+        return f.mod + T(" : ne convient pas à vos fichiers : ", ": does not fit your game files: ") + f.detail;
+      case doctor::Finding::kOverlap:
+        return f.mod + T(" : change la même chose que ", ": changes the same thing as ") + f.detail + " (" + f.what +
+               T("). Désactivez l'un des deux.", "). Switch one of them off.");
+      case doctor::Finding::kOwnFile:
+        return f.what + T(" : un fichier mis à la main dans « mods » passe devant les mods.",
+                          ": a file put in \"mods\" by hand takes the mods' place.");
+      case doctor::Finding::kVideoSize:
+        return f.mod + T(" : vidéo en ", ": video is ") + f.detail + T(" au lieu de 320 x 320.", " instead of 320 x 320.");
+      default:
+        return f.what + T(" : pas encore dans le jeu, désactivez puis réactivez le mod.",
+                          ": not in the game yet, switch the mod off and on again.");
+    }
+  }
+
   void Help() {
     ImGui::SeparatorText(T("On ne peut rien casser", "You cannot break anything"));
     ImGui::TextWrapped("%s", T("Le jeu d'origine n'est jamais modifié : les changements vont dans le dossier « mods ». "
@@ -230,7 +314,86 @@ class App {
                                "readers are used. LZX: libmspack (LGPL 2.1)."));
   }
 
+  // A game to look into: this one (archives can be changed), or another the player owns (read only).
+  void Sources() {
+    if (ImGui::RadioButton(T("Ce jeu (2K15)", "This game (2K15)"), !other_) && other_) {
+      other_ = false;
+      CloseArchive();
+      ListFiles();
+    }
+    ImGui::SameLine();
+    if (ImGui::RadioButton(T("Un autre jeu de catch", "Another wrestling game"), other_) && !other_) {
+      other_ = true;
+      CloseArchive();
+      ListFiles();
+    }
+    if (!other_) return;
+    ImGui::SameLine();
+    if (ImGui::Button(T("Choisir le jeu...", "Choose the game..."))) {
+      const fs::path at = PickFile(hwnd_,
+                                   L"Image .iso, default.xex, programme du jeu\0*.iso;default.xex;*.exe\0*.*\0*.*\0",
+                                   L"", false);
+      if (!at.empty()) {
+        CloseArchive();
+        const bool image = _wcsicmp(at.extension().c_str(), L".iso") == 0;
+        status_ = source_.Open(image ? at : at.parent_path())
+                      ? std::string()
+                      : T("Rien à lire dans ce jeu.", "Nothing to read in this game.");
+        source_name_ = mm::U8(image ? at.filename() : at.parent_path().filename());
+        ListFiles();
+      }
+    }
+    if (!source_name_.empty()) {
+      ImGui::SameLine();
+      ImGui::TextDisabled("%s  (%s)", source_name_.c_str(), T("lecture seule", "read only"));
+    }
+    OtherFiles();
+  }
+
+  // The other game's videos, sounds and loose pictures, to copy out.
+  void OtherFiles() {
+    if (source_.files().empty() || !ImGui::CollapsingHeader(T("Vidéos, sons et images de ce jeu", "This game's videos, sounds and pictures")))
+      return;
+    ImGui::InputTextWithHint("##media", T("Chercher", "Search"), media_filter_, sizeof(media_filter_));
+    ImGui::BeginChild("media", ImVec2(0, 220), ImGuiChildFlags_Borders);
+    int shown = 0;
+    for (const auto& f : source_.files()) {
+      static const char* kinds[] = {".bk2", ".bik", ".pck", ".yaf", ".xwb", ".adx", ".afs", ".wem", ".bnk", ".mp4", ".sfd", ".dds", ".jpg", ".png"};
+      const size_t dot = f.path.rfind('.');
+      if (dot == std::string::npos ||
+          std::none_of(std::begin(kinds), std::end(kinds),
+                       [&](const char* k) { return _stricmp(f.path.c_str() + dot, k) == 0; }) ||
+          f.path.find(media_filter_) == std::string::npos)
+        continue;
+      if (++shown > 400) break;
+      ImGui::PushID(shown);
+      if (ImGui::SmallButton(T("Copier...", "Copy..."))) CopyOut(f);
+      ImGui::SameLine();
+      ImGui::Text("%s  %s", f.path.c_str(), Human(size_t(f.size)).c_str());
+      ImGui::PopID();
+    }
+    ImGui::EndChild();
+  }
+
+  void CopyOut(const mm::Source::File& f) {
+    const std::string name = f.path.substr(f.path.rfind('/') + 1);
+    const fs::path to = PickFile(hwnd_, L"*.*\0*.*\0", mm::FromU8(name).wstring(), true);
+    if (to.empty()) return;
+    Bytes data;
+    status_ = source_.Read(f, data, 1ull << 30) && mm::WriteAll(to, data) ? T("Copié.", "Copied.")
+                                                                         : T("Échec de la copie.", "Copy failed.");
+  }
+
+  void CloseArchive() {
+    archive_.reset();
+    selected_.clear();
+    pictures_.clear();
+    containers_.clear();
+    pac_.clear();
+  }
+
   void Files() {
+    Sources();
     Toolbar();
     if (!archive_) return;
     ImGui::Text("%s  (%s, %s)%s", pac_.c_str(), archive_->format.c_str(), Human(archive_->original.size()).c_str(),
@@ -246,7 +409,8 @@ class App {
   }
 
   void Toolbar() {
-    if (folders_.game.empty()) {
+    if (other_ && source_.files().empty()) return;
+    if (!other_ && folders_.game.empty()) {
       ImGui::TextWrapped("%s", T("Jeu introuvable. Placez le Mod Maker à côté du jeu et choisissez votre dossier de "
                                  "jeu dans le launcher (les images .iso ne sont pas encore lues ici).",
                                  "Game not found. Keep the Mod Maker next to the game and choose your game folder in "
@@ -271,18 +435,26 @@ class App {
     containers_.clear();
     if (!keep_status) status_.clear();
     pac_ = pac;
-    const fs::path from = mm::Current(folders_.game, folders_.mods, pac);
-    modded_ = from != folders_.game / mm::FromU8(pac);
     Bytes file;
+    bool read = false;
+    if (other_) {
+      modded_ = false;
+      for (const auto& f : source_.files())
+        if (f.path == pac) read = source_.Read(f, file);
+    } else {
+      const fs::path from = mm::Current(folders_.game, folders_.mods, pac);
+      modded_ = from != folders_.game / mm::FromU8(pac);
+      read = mm::ReadAll(from, file);
+    }
     auto a = std::make_unique<svrfmt::Archive>();
     std::string why;
-    if (!mm::ReadAll(from, file) || !svrfmt::ArchiveOpen(file, *a, &why)) {
+    if (!read || !svrfmt::ArchiveOpen(file, *a, &why)) {
       status_ = std::string(T("Archive illisible : ", "Unreadable archive: ")) + pac + " " + why;
       return;
     }
     archive_ = std::move(a);
     for (const auto& change : changes_)
-      if (change.pac == pac)
+      if (!other_ && change.pac == pac)
         if (const std::string e = mm::Apply(*archive_, change); !e.empty()) status_ = e;
   }
 
@@ -331,6 +503,8 @@ class App {
       std::vector<svrfmt::BundleTexture> list;
       if (svrfmt::BundleRead(data_, list))
         for (size_t i = 0; i < list.size(); ++i) AddPicture(list[i].name, list[i].data, int(i));
+    } else if (svrfmt::Image tga; media::TgaDecode(data_, tga)) {
+      AddPicture(label_, data_, -1);
     } else if (kind_ == "text") {
       text_.assign(data_.begin(), data_.begin() + std::min<size_t>(data_.size(), 64 * 1024));
     }
@@ -347,12 +521,20 @@ class App {
       p.info = std::to_string(info.w) + " x " + std::to_string(info.h) + "  " + formats[int(info.format)];
     }
     svrfmt::Image img;
-    if (svrfmt::DdsDecode(dds, img) && img.w > 0) {
+    if (Picture2D(dds, img) && img.w > 0) {
       p.view = Upload(img);
       p.w = img.w;
       p.h = img.h;
     }
     pictures_.push_back(std::move(p));
+  }
+
+  // Kept for the Superstar page's "paste".
+  void Copy(const Bytes& data) {
+    svrfmt::Image img;
+    if (!Picture2D(data, img)) return;
+    copied_ = std::move(img);
+    status_ = T("Image copiée : collez-la sur la page Catcheur.", "Picture copied: paste it on the Superstar page.");
   }
 
   void Export(const std::string& name, const Bytes& data, const wchar_t* ext) {
@@ -398,7 +580,7 @@ class App {
     Bytes old;
     if (ImGui::Button(T("Exporter...", "Export...")))
       Export(pac_ + "_" + label_, data_, kind_ == "DDS" ? L".dds" : kind_ == "text" ? L".txt" : L".bin");
-    if (!container_ && kind_ != "textures") {
+    if (!other_ && !container_ && kind_ != "textures") {
       ImGui::SameLine();
       if (ImGui::Button(T("Remplacer...", "Replace..."))) replace = -1, old = data_;
     }
@@ -411,7 +593,10 @@ class App {
         ImGui::SameLine();
         if (ImGui::SmallButton(T("Exporter", "Export"))) Export(p.name, p.dds, L".dds");
         ImGui::SameLine();
-        if (ImGui::SmallButton(T("Remplacer", "Replace"))) replace = p.index, old = p.dds;
+        if (!other_ && ImGui::SmallButton(T("Remplacer", "Replace"))) replace = p.index, old = p.dds;
+      }
+      if (p.view) {
+        if (ImGui::SmallButton(T("Copier l'image", "Copy the picture"))) Copy(p.dds);
       }
       if (p.view) {
         const float scale = std::min(1.0f, std::min(ImGui::GetContentRegionAvail().x, 512.0f) / float(p.w));
@@ -449,6 +634,7 @@ class App {
       changes_.clear();
       videos_.clear();
       star_.Forget();
+      screens_.Forget();
       status_.clear();
       if (archive_) Open(std::string(pac_));
     }
@@ -498,6 +684,8 @@ class App {
   void Deploy(const std::string& done) {
     status_ = done;
     star_.Forget();
+    screens_.Forget();
+    mods_listed_ = checked_ = false;
     for (const auto& p : svrmods::Deploy(folders_.game, folders_.mods)) {
       std::string text = p.text;
       switch (p.kind) {
@@ -575,7 +763,16 @@ class App {
   std::unordered_map<std::string, bool> containers_;  // by node path
   bool modded_ = false, container_ = false;
   char filter_[64] = {}, name_[64] = {}, author_[64] = {};
+  svrfmt::Image copied_;  // before star_, which holds it
+  mm::Source source_;
+  std::string source_name_;
+  bool other_ = false;
+  char media_filter_[64] = {};
   SuperstarPage star_;
+  PicturesPage screens_;
+  std::vector<svrmods::Info> mods_;
+  std::vector<doctor::Finding> findings_;
+  bool mods_listed_ = false, checked_ = false;
   Page page_ = Page::kHome;
 };
 

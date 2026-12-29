@@ -102,11 +102,11 @@ lines). States: **done** (tried in game), **untested** (coded, not tried in game
 | 4 | Entrance videos | untested | a ready `.bk2` replaces one of the superstar's (Superstar page). MP4 / picture import: no Bink 2 encoder; **to try**: whether the game also plays Bink 1 (`BIKi`), for which WWE '12 has Kaiko's encoder |
 | 4 | Add a new video to Create an Entrance | missing | needs game code, like WWE '12's |
 | 5 | Crowd signs | untested | the game's own signs, one by one; adding signs: missing |
-| 6 | Menu backgrounds (replace; random one per start) | missing | entries of `MnLayHD.pac` to identify on screen (PC slot); random pick needs game code |
-| 7 | Look: pictures by purpose, save as PNG | missing | loading screens, arena pictures, logos |
-| 7 | Universe logos, match-up and arena pictures | missing | same mechanism as Look |
+| 6 | Menu backgrounds (replace; random one per start) | untested | Game pictures page: main menu superstar (`MnLayHD` EM00), title, menus; random pick needs game code |
+| 7 | Look: pictures by purpose, save as PNG | untested | Game pictures page: loading screens (`LoadHD`), arena selection, show logos; PNG export; all language and SD copies |
+| 7 | Universe logos, match-up and arena pictures | untested | show logos (`UMTX`), match screens (`MatchHD` MB00-47), arenas (`MCAS`) |
 | 8 | Belts & weapons | missing | location in 2K15 to find (`bgEtc.pac`, `evt`) |
-| 9 | Check mods (mod doctor) | missing | grows with each page |
+| 9 | Check mods (mod doctor) | untested | My mods page: on / off / remove, unreadable, missing file, does not fit, overlap, hand-put file, video size, not built |
 | 10 | Help | untested | short; grows with each page |
 | 11 | Superstars: attire textures, materials, 3D view | missing | `ch\chNNN.pac` (XCTD); model format to read |
 | 11 | Threads parts, one more attire, entrance attire | missing | |
@@ -128,3 +128,32 @@ La liste ci-dessus reprend chaque page du Mod Maker de WWE '12. Les premières (
 pancartes, fonds, images, vérification, aide) se font assez vite. Les dernières (tenues en 3D, arènes, nouveaux
 catcheurs, prises et entrées) sont de très loin les plus grosses et demanderont beaucoup d'essais dans le jeu. Aucune
 n'est déclarée impossible ; seule la fabrication d'une vidéo à partir d'un MP4 est bloquée pour l'instant.
+
+## Opening the other wrestling games (user's request, 2026-12-29)
+
+Surveyed read only on this PC with `modmaker_check --survey` (up to about 200 `.pac` per game). "Textures" counts the
+sample. Music and videos can be listed and copied out, not converted. Models and moves: nothing is read yet.
+
+| Game (on this PC) | Opens | Textures | Music / video | Models / moves |
+|---|---|---|---|---|
+| SvR 2008 (360 iso) | yes, 259/259 | 4775/4837 | copy (`.bik`, `.fsb`) | no |
+| SvR 2009 (360 iso) | yes, 248/248 | 4625/4664 | copy (`.bik`) | no |
+| SvR 2010 (360 iso) | yes, 250/250 | 4959/4975 | copy (`.bik`) | no |
+| SvR 2011 (360 files) | yes, 256/256 | 4770/4772 | copy (`.bik`) | no |
+| WWE '12 (360) | yes, 262/262 | 5438/5440 | copy (`.bik`, `.pck`) | no |
+| WWE '13 (360) | yes, 176/176 | 2663/2663 | copy (`.bik2`, `.pck`) | no |
+| WWE 2K14 (360 iso) | yes, 180/180 | 3198/3198 | copy (`.bik2`, `.pck`) | no |
+| WWE 2K15 (360) | yes, 194/196 (`dlc_mot01/03`: empty EPK8) | 3400/3400 | copy; replace videos with a `.bk2` | no |
+| WWE 2K15 (PC) | yes, 158/158 | 918/918 | copy (`.bk2`, `.pck`) | no |
+| WWE 2K16 (PC) | yes, 161/161 | 490/490 | copy (`.bk2`, `.pck`) | no |
+| WWE 2K17 (PC) | yes, 162/162 | 412/412 | copy (`.bk2`, `.pck`) | no |
+| WWE 2K18 (PC) | yes, 160/160 | 236/236 | copy (`.bk2`, `.pck`) | no |
+| WWE 2K19 (PC) | yes, 161/161 | 10/10 (most entries not typed yet) | copy (`.bk2`, `.pck`) | no |
+| WWE 2K20 (PC) | no: `.cak` containers | - | copy (`.bk2`, `.pck`) | no |
+| WWE 2K22 (PC) | no archive; loose `.dds` listed to copy | not surveyed | copy (`.pck`) | no |
+| WWE 2K23-2K26 (PC) | no: `.cak` containers | - | copy (`.pck`, `.bk2`) | no |
+
+BC4/5/6H/7 textures of the PC games are decoded by the graphics card (`gpu_dds.h`). Xbox 360 versions of 2K16 and
+2K17 exist but were not found on this PC: not verified. Missing for the next pass: the `.cak` containers
+(2K20, 2K23+), typing 2K19's entries, sounds inside `.pck`, models and motions.
+

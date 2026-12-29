@@ -10,8 +10,8 @@ namespace {
 class SuperstarPage {
  public:
   SuperstarPage(HWND hwnd, const Folders& folders, std::vector<mm::Change>& changes, std::vector<mm::WholeFile>& files,
-                std::string& status)
-      : hwnd_(hwnd), folders_(folders), changes_(changes), files_(files), status_(status) {}
+                std::string& status, const svrfmt::Image& copied)
+      : hwnd_(hwnd), folders_(folders), changes_(changes), files_(files), status_(status), copied_(copied) {}
 
   // The game's files or the pending changes moved: look again.
   void Forget() {
@@ -111,6 +111,18 @@ class SuperstarPage {
     ImGui::Image((ImTextureID)reinterpret_cast<intptr_t>(s.view.Get()), ImVec2(s.w * scale, s.h * scale));
   }
 
+  // The two ways to give a picture: a file, or the one copied from the game files page (this game's or another's).
+  bool Choose(const char* label, svrfmt::Image& img) {
+    ImGui::PushID(label);
+    bool chosen = ImGui::Button(label) && PickPicture(img);
+    if (!copied_.rgba.empty() && ImGui::Button(T("Coller l'image copiée", "Paste the copied picture"))) {
+      img = copied_;
+      chosen = true;
+    }
+    ImGui::PopID();
+    return chosen;
+  }
+
   bool PickPicture(svrfmt::Image& img) {
     const fs::path from = PickFile(hwnd_, L"PNG, JPG, BMP, DDS\0*.png;*.jpg;*.jpeg;*.bmp;*.dds\0", L"", false);
     if (from.empty()) return false;
@@ -147,7 +159,7 @@ class SuperstarPage {
       } else {
         Show(media::kPortraitPacs[0], node, 220);
         svrfmt::Image img;
-        if (ImGui::Button(T("Choisir une image...", "Choose a picture...")) && PickPicture(img))
+        if (Choose(T("Choisir une image...", "Choose a picture..."), img))
           Say(media::SetPortrait(folders_.game, folders_.mods, number_, i, img, changes_));
       }
       ImGui::EndGroup();
@@ -165,7 +177,7 @@ class SuperstarPage {
     }
     Show("pac/menu/menuHD.pac", at->second, 96);
     svrfmt::Image img;
-    if (ImGui::Button(T("Choisir une image...##icon", "Choose a picture...##icon")) && PickPicture(img))
+    if (Choose(T("Choisir une image...##icon", "Choose a picture...##icon"), img))
       Say(media::SetIcon(folders_.game, folders_.mods, number_, img, changes_));
   }
 
@@ -187,7 +199,7 @@ class SuperstarPage {
       ImGui::BeginGroup();
       Show("pac/audience.pac", node, 128, true);
       svrfmt::Image img;
-      if (ImGui::Button(T("Remplacer...", "Replace...")) && PickPicture(img))
+      if (Choose(T("Remplacer...", "Replace..."), img))
         Say(media::SetSign(folders_.game, folders_.mods, node, img, changes_));
       ImGui::EndGroup();
       ImGui::PopID();
@@ -242,6 +254,7 @@ class SuperstarPage {
   std::vector<mm::Change>& changes_;
   std::vector<mm::WholeFile>& files_;
   std::string& status_;
+  const svrfmt::Image& copied_;
   bool loaded_ = false;
   std::vector<media::Star> roster_;
   std::map<std::string, media::Pac> pacs_;

@@ -235,6 +235,28 @@ inline bool LoadImageFile(const fs::path& p, svrfmt::Image& img) {
   return SUCCEEDED(convert->CopyPixels(nullptr, w * 4, UINT(img.rgba.size()), img.rgba.data()));
 }
 
+inline bool SavePng(const fs::path& p, const svrfmt::Image& img) {
+  using Microsoft::WRL::ComPtr;
+  if (img.w <= 0 || img.h <= 0) return false;
+  ComPtr<IWICImagingFactory> factory;
+  ComPtr<IWICStream> stream;
+  ComPtr<IWICBitmapEncoder> encoder;
+  ComPtr<IWICBitmapFrameEncode> frame;
+  if (FAILED(CoCreateInstance(CLSID_WICImagingFactory, nullptr, CLSCTX_INPROC_SERVER, IID_PPV_ARGS(&factory))) ||
+      FAILED(factory->CreateStream(&stream)) || FAILED(stream->InitializeFromFilename(p.c_str(), GENERIC_WRITE)) ||
+      FAILED(factory->CreateEncoder(GUID_ContainerFormatPng, nullptr, &encoder)) ||
+      FAILED(encoder->Initialize(stream.Get(), WICBitmapEncoderNoCache)) ||
+      FAILED(encoder->CreateNewFrame(&frame, nullptr)) || FAILED(frame->Initialize(nullptr)) ||
+      FAILED(frame->SetSize(UINT(img.w), UINT(img.h))))
+    return false;
+  std::vector<uint8_t> bgra = img.rgba;  // PNG's WIC encoder takes BGRA
+  for (size_t i = 0; i + 3 < bgra.size(); i += 4) std::swap(bgra[i], bgra[i + 2]);
+  WICPixelFormatGUID format = GUID_WICPixelFormat32bppBGRA;
+  return SUCCEEDED(frame->SetPixelFormat(&format)) && format == GUID_WICPixelFormat32bppBGRA &&
+         SUCCEEDED(frame->WritePixels(UINT(img.h), UINT(img.w * 4), UINT(bgra.size()), bgra.data())) &&
+         SUCCEEDED(frame->Commit()) && SUCCEEDED(encoder->Commit());
+}
+
 // A picture file made into a DDS of exactly the original's size, format and mip count (its header kept).
 inline std::string MakeDds(const Bytes& orig, const fs::path& file, Bytes& out) {
   svrfmt::DdsInfo info;

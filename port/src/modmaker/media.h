@@ -320,6 +320,72 @@ inline Result SetSign(const fs::path& game, const fs::path& mods, const std::str
   return r;
 }
 
+// ---------------------------------------------------------------- the game's other pictures, by name
+// A screen's pictures are a texture list inside an entry, and most entries exist once per language (groups MLYE, MLYF,
+// MLYG, MLYI, MLYS) and in an HD and an SD archive. A picture is named by (archive, entry, texture), and a change goes
+// to every copy. Main menu superstar: MnLayHD "EM00", the_rock01 / the_rock02; show logos: "UMTX" brandlogo_*.
+
+// The texture lists of a top entry: (node path, list).
+inline std::vector<std::pair<std::string, std::vector<svrfmt::BundleTexture>>> Lists(Pac& p, size_t top) {
+  std::vector<std::pair<std::string, std::vector<svrfmt::BundleTexture>>> out;
+  std::function<void(svrfmt::ArcNode&, const std::string&, int)> walk = [&](svrfmt::ArcNode& n, const std::string& path,
+                                                                           int depth) {
+    if (depth < 5 && (n.parsed || svrfmt::ArchiveExpand(n))) {
+      for (size_t k = 0; k < n.kids.size(); ++k) walk(n.kids[k], path + "/" + std::to_string(k), depth + 1);
+      return;
+    }
+    if (svrfmt::ArchiveKindOf(n) != "textures") return;
+    std::vector<svrfmt::BundleTexture> list;
+    if (svrfmt::BundleRead(svrfmt::ArchiveData(n), list)) out.push_back({path, std::move(list)});
+  };
+  if (p && top < p.archive->root.kids.size()) walk(p.archive->root.kids[top], std::to_string(top), 0);
+  return out;
+}
+
+// The SD archive beside an HD one ("" if the name has no HD).
+inline std::string SdOf(const std::string& pac) {
+  const size_t at = pac.rfind("HD");
+  return at == std::string::npos ? std::string() : pac.substr(0, at) + "SD" + pac.substr(at + 2);
+}
+
+// Keeps a cut-out cut out: a picture with see-through parts keeps the new one's shape, a full one is filled.
+inline bool CutOut(const svrfmt::Image& img) {
+  size_t clear = 0;
+  for (size_t i = 3; i < img.rgba.size(); i += 4) clear += img.rgba[i] < 32;
+  return clear * 8 > img.rgba.size() / 4;
+}
+
+inline Result SetNamed(const fs::path& game, const fs::path& mods, const std::string& hd, const std::string& entry,
+                       const std::string& texture, const svrfmt::Image& picture, std::vector<mm::Change>& changes) {
+  Result r;
+  for (const std::string& path : {hd, SdOf(hd)}) {
+    if (path.empty()) continue;
+    Pac p = Open(game, mods, path);
+    if (!p) continue;
+    for (size_t top = 0; top < p.archive->root.kids.size(); ++top) {
+      if (p.archive->root.kids[top].name != entry) continue;
+      for (const auto& [node, list] : Lists(p, top))
+        for (size_t i = 0; i < list.size(); ++i) {
+          if (list[i].name != texture) continue;
+          const Bytes original = list[i].data;
+          svrfmt::Image was;
+          if (!svrfmt::DdsDecode(original, was)) {
+            r.error = texture + ": this texture format is not handled yet";
+            continue;
+          }
+          const svrfmt::Image framed = Frame(picture, was.w, was.h, CutOut(was));
+          std::string why;
+          const int level =
+              Fit(p, changes, {path, node, mm::Label(*mm::Find(*p.archive, node)), int(i), {}},
+                  [&](int l, Bytes& out) { return DdsPut(original, Simpler(framed, l), out); }, why);
+          Count(r, level, why);
+        }
+    }
+  }
+  if (!r.done && r.error.empty()) r.error = texture + ": not found";
+  return r;
+}
+
 // ---------------------------------------------------------------- entrance videos
 
 // The superstar's videos in the game, as paths under the game folder ("movies/titantron/ent_0139_0_0.bk2").
