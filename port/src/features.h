@@ -10,7 +10,8 @@ inline constexpr bool kXbox360Import = true;
 // F10 menu: texture filtering and graphics card rows.
 inline constexpr bool kMenuExtraGraphics = true;
 // Launcher, SETTINGS page: "unrestricted match setups". The game cvar it turns on, "" = option hidden
-// (no such cvar in the game yet).
+// (not offered yet). The cvar is wwe2k15_free_match_rules (src/match_rules.cpp): put its name here once it
+// has been tested in game.
 inline constexpr const char* kUnrestrictedMatchesCvar = "";
 
 // Launcher, MODS page: the list of .svrmod mods (install, on / off, remove).
