@@ -1944,3 +1944,7 @@ To probe in game (`wwe2k15_take_control_probe`):
 - Women's matches (`wwe2k15_womens_matches`): a Divas Hell in a Cell (AJ Lee vs Nikki Bella) plays fine, but
   the game allows it without the option too, so the option itself is **not proven**. A match type that refuses
   women has to be found first.
+- Mod Maker, first run of the window: John Cena's portraits 1-2 and grid icon replaced with a test picture,
+  installed with one button, seen on the character select screen, then removed from "Mes mods" (archives in
+  `mods\pac` deleted, game folder untouched). Fixed: portrait 3 was cut off at 1280 px. Still open: a long list
+  of changes pushes the page down and leaves little room for the pictures. Other pages not tried.

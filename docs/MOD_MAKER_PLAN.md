@@ -96,8 +96,8 @@ lines). States: **done** (tried in game), **untested** (coded, not tried in game
 | 0 | French / English | untested | |
 | 1 | Home + first steps | untested | window compiled, not looked at |
 | 2 | Game files: browse, preview, export, replace | untested | archive code checked offline; `.iso` reading missing |
-| 3 | Media: portraits of the game's superstars | untested | Superstar page; HD and SD; checked offline on John Cena (a very busy picture is simplified to fit) |
-| 3 | Media: grid icon | untested | not in WWE '12 (its SSFD was never done) |
+| 3 | Media: portraits of the game's superstars | done | Superstar page; HD and SD; seen in game 2027-01-01 on John Cena (a very busy picture is simplified to fit) |
+| 3 | Media: grid icon | done | not in WWE '12 (its SSFD was never done) |
 | 3 | Media: entrance themes | missing | own songs work through the `music` folder; a per-superstar theme needs the Wwise `.pck` |
 | 4 | Entrance videos | untested | a ready `.bk2` replaces one of the superstar's (Superstar page). MP4 / picture import: no Bink 2 encoder; **to try**: whether the game also plays Bink 1 (`BIKi`), for which WWE '12 has Kaiko's encoder |
 | 4 | Add a new video to Create an Entrance | missing | needs game code, like WWE '12's |

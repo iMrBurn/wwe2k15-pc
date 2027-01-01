@@ -164,7 +164,9 @@ class SuperstarPage {
       }
       ImGui::EndGroup();
       ImGui::PopID();
-      if (i < 2) ImGui::SameLine();
+      // Side by side only while the next one fits: a narrow window cut the third off.
+      if (i < 2 && ImGui::GetItemRectMax().x + 240.0f < ImGui::GetWindowPos().x + ImGui::GetWindowContentRegionMax().x)
+        ImGui::SameLine();
     }
     ImGui::Separator();
     ImGui::TextUnformatted(T("Icône de la grille de sélection", "Selection grid icon"));
