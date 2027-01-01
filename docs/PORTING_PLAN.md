@@ -1917,3 +1917,16 @@ To probe in game (`wwe2k15_take_control_probe`):
 4. Who wins / what Universe and Showcase record when the player moved to the other side.
 5. Referee, managers, ladder, cage, Chamber, Rumble (eliminated wrestlers); two human players.
 6. The game's own tag switch unchanged.
+
+## 2027-01-01 (Main): first in-game tests of the 1.0 work
+
+- Take control works in a 1v1, both ways (BACK: pad, or Tab/Z). Three fixes: the game's pad words never
+  carry BACK (read at XInputGetState, sub_82B89DF8); the match entry byte of the computer wrestler
+  (sub_827407E0(slot)+4) is 6 outside tag matches (set to 0 for the call); F7 removed (SDK achievements
+  overlay). Method compared with the WWE '12 port, which swaps the pad itself instead.
+- Same superstar twice: still refused when confirming the second pick in the grid, although
+  sub_82897570 answers 2 with the copy hidden. Another check remains (sub_82795258 runs every frame).
+  Stays off.
+- DLC alternate attires (player report, Randy Orton '11 "MITB '11"): not reproduced; the attire loads in
+  the match (native renderer). The character-select picture never changes with the attire.
+- Both renderers: boot and 1v1 at 60 fps.
