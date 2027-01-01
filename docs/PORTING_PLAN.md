@@ -1930,3 +1930,7 @@ To probe in game (`wwe2k15_take_control_probe`):
 - DLC alternate attires (player report, Randy Orton '11 "MITB '11"): not reproduced; the attire loads in
   the match (native renderer). The character-select picture never changes with the attire.
 - Both renderers: boot and 1v1 at 60 fps.
+- 21:9 (`wwe2k15_widescreen`, native, 1680x720 window): match drawn wider without stretching, HUD in the
+  16:9 middle.
+- Free match rules: the row names of the two Match Rules pages match WWE '12's; in a 1v1 "Over the top
+  rope" is greyed without the option and selectable with it. A match won by such a rule is not tried yet.
