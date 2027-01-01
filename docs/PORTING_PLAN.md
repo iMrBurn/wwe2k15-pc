@@ -1934,3 +1934,7 @@ To probe in game (`wwe2k15_take_control_probe`):
   16:9 middle.
 - Free match rules: the row names of the two Match Rules pages match WWE '12's; in a 1v1 "Over the top
   rope" is greyed without the option and selectable with it. A match won by such a rule is not tried yet.
+- Name field: typing, Enter confirms, Escape cancels (championship name). Mouse in the menus: left click,
+  right click and wheel work (`mnk_menu_mouse`).
+- Custom music: accepting the entrance and leaving the editor no longer freezes (the 12-27 fix confirmed).
+  Still not tried: a match with that superstar, and listening to it.
