@@ -1948,3 +1948,6 @@ To probe in game (`wwe2k15_take_control_probe`):
   installed with one button, seen on the character select screen, then removed from "Mes mods" (archives in
   `mods\pac` deleted, game folder untouched). Fixed: portrait 3 was cut off at 1280 px. Still open: a long list
   of changes pushes the page down and leaves little room for the pictures. Other pages not tried.
+- PGO (`pgo_slot.sh`, native, 4-way on 2 cores, one run each): 60 fps both times; process CPU 110 % -> 99 % of a
+  core, frame work about 8.7 -> 8.3 ms (one 115 ms hitch in the PGO run). Inside the +-15 % run-to-run noise:
+  **no proven gain**, PGO not used in releases. Profile kept in `work\pgo`. Normal build restored.
