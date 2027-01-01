@@ -1938,3 +1938,9 @@ To probe in game (`wwe2k15_take_control_probe`):
   right click and wheel work (`mnk_menu_mouse`).
 - Custom music: accepting the entrance and leaving the editor no longer freezes (the 12-27 fix confirmed).
   Still not tried: a match with that superstar, and listening to it.
+- Royal Rumble arena select (`wwe2k15_rumble_arena_select`): does **not** work. The hook runs (match-up word
+  +3824 reads 1) but the third button stays "Change Participants" (a 1v1 shows "Select Arena" there). The
+  button is chosen somewhere else. Off by default, not in the launcher.
+- Women's matches (`wwe2k15_womens_matches`): a Divas Hell in a Cell (AJ Lee vs Nikki Bella) plays fine, but
+  the game allows it without the option too, so the option itself is **not proven**. A match type that refuses
+  women has to be found first.
